@@ -1,6 +1,6 @@
 /**
  * Veritas — Content Moderation & Tagging Studio
- * Interactive Workspace State, Navigation & Live Stats
+ * Interactive Workspace State, Navigation, File Upload & Live Stats
  */
 
 (() => {
@@ -14,6 +14,7 @@
   };
 
   const DAILY_GOAL = 300;
+  const TAG_PAGE_SIZE = 25;
 
   const state = {
     activeTab: 'dashboard',
@@ -22,8 +23,12 @@
     sessionTaggedDelta: 0,
     modFilter: 'all',
     selectedModId: 'MOD-4821',
-    tagFilter: 'all',
+    tagFilter: 'untagged',
+    tagSearch: '',
+    tagPage: 1,
     selectedTagId: 'TAG-9104',
+    uploadedDataset: null, // { fileName, totalRows, headers }
+    pendingUpload: null,   // { fileName, headers, items }
 
     statsByRange: {
       today: {
@@ -220,36 +225,72 @@
     taggingQueue: [
       {
         id: 'TAG-9104',
+        rawTitle: 'Explainer: How Carbon Capture Facilities Scale',
         title: 'Explainer: How Carbon Capture Facilities Scale',
-        format: 'Video',
-        language: 'EN-US',
-        duration: '04:18',
+        format: 'Content Writer',
+        creatorType: 'Content Writer',
+        createdBy: 'editorial_desk',
+        createdTime: '2026-12-20 14:15:00',
+        mediaCount: 0,
+        mediaUrls: [],
+        postUrl: '',
+        configurationId: '0',
+        contentLevel: 2,
+        auditor: 'michelle.t@',
+        auditTime: '2026-12-20 14:22:00',
+        remarks: 'Labelled - Moderator',
         excerpt:
           'Studio-produced explainer walking through direct air capture plants, industrial storage costs, and 2030 policy incentives across Europe and North America.',
+        sourceTags: [],
         suggestedTags: ['Climate Tech', 'Educational', 'Brand Safe', 'Energy Policy', 'All Ages'],
         selectedTags: ['Climate Tech', 'Educational', 'Brand Safe'],
+        isTagged: false,
       },
       {
         id: 'TAG-9105',
+        rawTitle: 'Editorial: Navigating Youth Screen-Time Guidelines',
         title: 'Editorial: Navigating Youth Screen-Time Guidelines',
-        format: 'Article',
-        language: 'EN-GB',
-        duration: '1,240 words',
+        format: 'Content Writer',
+        creatorType: 'Content Writer',
+        createdBy: 'wellbeing_team',
+        createdTime: '2026-12-20 15:02:11',
+        mediaCount: 0,
+        mediaUrls: [],
+        postUrl: '',
+        configurationId: '0',
+        contentLevel: 2,
+        auditor: 'alwin.b@',
+        auditTime: '2026-12-20 15:09:40',
+        remarks: 'Labelled - Moderator',
         excerpt:
           'Long-form journalism reviewing pediatric studies on adolescent social media usage, parental controls, and school device policies.',
+        sourceTags: [],
         suggestedTags: ['Parenting', 'Digital Wellbeing', 'Sensitive Topic', 'News & Editorial', 'Brand Safe'],
         selectedTags: ['Digital Wellbeing', 'News & Editorial'],
+        isTagged: false,
       },
       {
         id: 'TAG-9106',
-        title: 'Refurbished Mirrorless Camera Bundle (24-70mm)',
-        format: 'Listing',
-        language: 'EN-US',
-        duration: '6 photos',
+        rawTitle: 'Community Holiday Event Check-In',
+        title: 'Community Holiday Event Check-In',
+        format: 'UGC',
+        creatorType: 'UGC',
+        createdBy: 'community_user04',
+        createdTime: '2026-12-20 18:40:09',
+        mediaCount: 0,
+        mediaUrls: [],
+        postUrl: '',
+        configurationId: '0',
+        contentLevel: 1,
+        auditor: 'katrine.b@',
+        auditTime: '2026-12-20 18:45:00',
+        remarks: 'Labelled - System',
         excerpt:
-          'Certified pre-owned full-frame mirrorless body with 12-month store warranty, battery grip, and original packaging.',
-        suggestedTags: ['Consumer Electronics', 'Photography', 'Verified Commerce', 'Brand Safe'],
-        selectedTags: ['Consumer Electronics', 'Photography'],
+          '{hashtag:12GamesOfChristmas_4899916394579519666} Excited to join tonight’s community challenge with everyone!',
+        sourceTags: ['share_link'],
+        suggestedTags: ['share_link', '#12GamesOfChristmas', 'Community Event', 'Gaming', 'Brand Safe'],
+        selectedTags: ['share_link', 'Community Event'],
+        isTagged: false,
       },
     ],
 
@@ -298,12 +339,23 @@
      ======================================================================== */
 
   function escapeHtml(str) {
-    return String(str)
+    return String(str ?? '')
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#039;');
+  }
+
+  function formatPostContent(rawText) {
+    const escaped = escapeHtml(rawText || '(No text content)');
+    return escaped
+      .replace(/\{hashtag:([^_}\s]+)(?:_\d+)?\}/g, '<span class="content-hashtag">#$1</span>')
+      .replace(
+        /#&amp;(https?:\/\/[^#\s]+)#&amp;/g,
+        '<a class="content-share-link" href="$1" target="_blank" rel="noopener noreferrer">Shared Link &#8599;</a>'
+      )
+      .replace(/\n/g, '<br />');
   }
 
   function showToast(message) {
@@ -384,7 +436,7 @@
 
   function renderBadgesAndQuota() {
     const modCount = state.moderationQueue.length;
-    const tagCount = state.taggingQueue.length;
+    const untaggedCount = state.taggingQueue.filter((i) => !i.isTagged).length;
     const qaOpen = state.qaAudits.filter((a) => !a.acknowledged).length;
 
     const setEl = (id, text) => {
@@ -392,13 +444,13 @@
       if (el) el.textContent = String(text);
     };
 
-    setEl('badge-moderation', modCount);
-    setEl('badge-tagging', tagCount);
-    setEl('badge-qa', qaOpen);
+    setEl('badge-moderation', modCount.toLocaleString());
+    setEl('badge-tagging', untaggedCount.toLocaleString());
+    setEl('badge-qa', qaOpen.toLocaleString());
 
-    setEl('dashboard-mod-pending', modCount);
-    setEl('dashboard-tag-pending', tagCount);
-    setEl('dashboard-qa-pending', qaOpen);
+    setEl('dashboard-mod-pending', modCount.toLocaleString());
+    setEl('dashboard-tag-pending', untaggedCount.toLocaleString());
+    setEl('dashboard-qa-pending', qaOpen.toLocaleString());
 
     const todayTotal =
       state.statsByRange.today.moderated +
@@ -486,10 +538,7 @@
       return pt;
     });
 
-    const maxVal = Math.max(
-      1,
-      ...adjustedSeries.flatMap((d) => [d.mod, d.tag])
-    );
+    const maxVal = Math.max(1, ...adjustedSeries.flatMap((d) => [d.mod, d.tag]));
 
     barsEl.innerHTML = adjustedSeries
       .map((pt) => {
@@ -507,9 +556,7 @@
       })
       .join('');
 
-    labelsEl.innerHTML = adjustedSeries
-      .map((pt) => `<span>${escapeHtml(pt.label)}</span>`)
-      .join('');
+    labelsEl.innerHTML = adjustedSeries.map((pt) => `<span>${escapeHtml(pt.label)}</span>`).join('');
   }
 
   function renderBreakdown(containerId, items) {
@@ -669,76 +716,196 @@
   }
 
   /* ========================================================================
-     Content Tagging Tab
+     Content Tagging Tab (Searchable, Paginated, Upload-Ready)
      ======================================================================== */
 
   function getFilteredTagging() {
-    if (state.tagFilter === 'all') return state.taggingQueue;
-    return state.taggingQueue.filter((item) => item.format === state.tagFilter);
+    const q = state.tagSearch.trim().toLowerCase();
+    return state.taggingQueue.filter((item) => {
+      if (state.tagFilter === 'untagged' && item.isTagged) return false;
+      if (state.tagFilter === 'tagged' && !item.isTagged) return false;
+      if (state.tagFilter === 'UGC' && item.creatorType !== 'UGC') return false;
+      if (state.tagFilter === 'Content Writer' && item.creatorType !== 'Content Writer') return false;
+      if (state.tagFilter === 'has-media' && item.mediaCount <= 0) return false;
+
+      if (q) {
+        const hay = `${item.id} ${item.title} ${item.excerpt} ${item.createdBy} ${item.remarks} ${item.selectedTags.join(' ')}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }
+
+  function renderDatasetBanner() {
+    const banner = document.getElementById('upload-dataset-banner');
+    if (!banner) return;
+    if (!state.uploadedDataset) {
+      banner.hidden = true;
+      return;
+    }
+
+    const total = state.taggingQueue.length;
+    const tagged = state.taggingQueue.filter((i) => i.isTagged).length;
+    const ugcCount = state.taggingQueue.filter((i) => i.creatorType === 'UGC').length;
+    const mediaItems = state.taggingQueue.filter((i) => i.mediaCount > 0).length;
+
+    banner.hidden = false;
+    document.getElementById('dataset-file-name').textContent = state.uploadedDataset.fileName;
+    document.getElementById('dataset-summary-text').textContent =
+      `${total.toLocaleString()} items · ${ugcCount.toLocaleString()} UGC · ${mediaItems.toLocaleString()} with media`;
+    document.getElementById('dataset-progress-label').textContent = `${tagged.toLocaleString()} / ${total.toLocaleString()} tagged`;
   }
 
   function renderTagging() {
     const listEl = document.getElementById('tag-queue-list');
     const inspectorEl = document.getElementById('tag-inspector');
+    const paginationEl = document.getElementById('tag-pagination');
     if (!listEl || !inspectorEl) return;
 
-    const items = getFilteredTagging();
-    if (!items.some((i) => i.id === state.selectedTagId)) {
-      state.selectedTagId = items[0]?.id || null;
+    renderDatasetBanner();
+
+    const filtered = getFilteredTagging();
+    const totalPages = Math.max(1, Math.ceil(filtered.length / TAG_PAGE_SIZE));
+    if (state.tagPage > totalPages) state.tagPage = totalPages;
+    if (state.tagPage < 1) state.tagPage = 1;
+
+    const startIdx = (state.tagPage - 1) * TAG_PAGE_SIZE;
+    const pageItems = filtered.slice(startIdx, startIdx + TAG_PAGE_SIZE);
+
+    if (!filtered.some((i) => i.id === state.selectedTagId)) {
+      state.selectedTagId = pageItems[0]?.id || null;
     }
 
-    if (items.length === 0) {
+    if (paginationEl) {
+      if (filtered.length > TAG_PAGE_SIZE) {
+        paginationEl.hidden = false;
+        const endNum = Math.min(filtered.length, startIdx + TAG_PAGE_SIZE);
+        document.getElementById('tag-page-info').textContent =
+          `${(startIdx + 1).toLocaleString()}–${endNum.toLocaleString()} of ${filtered.length.toLocaleString()}`;
+        document.getElementById('tag-prev-page').disabled = state.tagPage <= 1;
+        document.getElementById('tag-next-page').disabled = state.tagPage >= totalPages;
+      } else {
+        paginationEl.hidden = true;
+      }
+    }
+
+    if (filtered.length === 0) {
       listEl.innerHTML = `
         <div class="card empty-state">
-          <h3>No untagged assets</h3>
-          <p>All content items in this format have been tagged.</p>
+          <h3>No matching items</h3>
+          <p>Try switching filters, clearing search, or uploading a new spreadsheet batch.</p>
         </div>
       `;
       inspectorEl.innerHTML = `
         <div class="empty-state">
-          <h3>Tagging queue complete</h3>
-          <p>Great work — your Dashboard stats reflect every completed asset.</p>
+          <h3>Nothing selected</h3>
+          <p>Upload an .xlsx or .csv dataset or select another filter to inspect items.</p>
         </div>
       `;
       return;
     }
 
-    listEl.innerHTML = items
-      .map(
-        (item) => `
+    listEl.innerHTML = pageItems
+      .map((item) => {
+        const badgeClass = item.isTagged
+          ? 'pill-success'
+          : item.creatorType === 'Content Writer'
+            ? 'pill-info'
+            : 'pill-neutral';
+        const badgeText = item.isTagged ? 'Tagged' : item.creatorType;
+        const mediaText = item.mediaCount > 0 ? ` · ${item.mediaCount} media` : '';
+        return `
         <button class="queue-item ${item.id === state.selectedTagId ? 'is-selected' : ''}" data-tag-id="${escapeHtml(item.id)}" type="button">
           <div class="queue-item-top">
             <span class="queue-item-id">${escapeHtml(item.id)}</span>
-            <span class="pill pill-info">${escapeHtml(item.format)}</span>
+            <span class="pill ${badgeClass}">${escapeHtml(badgeText)}</span>
           </div>
           <div class="queue-item-title">${escapeHtml(item.title)}</div>
           <div class="queue-item-meta">
-            <span>${item.selectedTags.length} selected tags</span>
-            <span class="mono">${escapeHtml(item.language)}</span>
+            <span>${item.selectedTags.length} tags · L${item.contentLevel}${mediaText}</span>
+            <span class="mono">${escapeHtml(item.createdBy)}</span>
           </div>
         </button>
-      `
-      )
+      `;
+      })
       .join('');
 
-    const active = items.find((i) => i.id === state.selectedTagId);
+    const active = filtered.find((i) => i.id === state.selectedTagId) || pageItems[0];
     if (!active) return;
 
     const allTags = Array.from(new Set([...active.suggestedTags, ...active.selectedTags]));
 
+    const mediaHtml =
+      active.mediaUrls.length > 0
+        ? `
+        <div>
+          <div class="meta-box-label" style="margin-bottom: 8px;">Attached Media (${active.mediaCount})</div>
+          <div class="media-strip">
+            ${active.mediaUrls
+              .map(
+                (url, i) => `
+              <a class="media-thumb" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(url)}">
+                <img src="${escapeHtml(url)}" alt="Attachment ${i + 1}" loading="lazy" onerror="this.style.display='none'" />
+                <span class="media-thumb-caption">Media ${i + 1} &#8599;</span>
+              </a>
+            `
+              )
+              .join('')}
+          </div>
+        </div>
+      `
+        : '';
+
+    const postLinkHtml = active.postUrl
+      ? `<a class="post-link-btn" href="${escapeHtml(active.postUrl)}" target="_blank" rel="noopener noreferrer">Open Original Post &#8599;</a>`
+      : '';
+
     inspectorEl.innerHTML = `
       <div class="inspector-head">
         <div>
-          <span class="queue-item-id">${escapeHtml(active.id)} &middot; ${escapeHtml(active.format)} &middot; ${escapeHtml(active.duration)}</span>
+          <span class="queue-item-id">${escapeHtml(active.id)} &middot; ${escapeHtml(active.creatorType)}${active.createdTime ? ` &middot; ${escapeHtml(active.createdTime)}` : ''}</span>
           <h3 style="margin: 4px 0 0; font-size: 16px;">${escapeHtml(active.title)}</h3>
         </div>
-        <span class="pill pill-info">${active.selectedTags.length} Tags Active</span>
+        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+          ${postLinkHtml}
+          <span class="pill ${active.isTagged ? 'pill-success' : 'pill-info'}">${active.isTagged ? 'Tagged' : `${active.selectedTags.length} Tags Active`}</span>
+        </div>
       </div>
       <div class="inspector-body">
-        <div>
-          <div class="meta-box-label" style="margin-bottom: 6px;">Asset Summary</div>
-          <div class="content-excerpt">${escapeHtml(active.excerpt)}</div>
+        <div class="meta-grid">
+          <div class="meta-box">
+            <div class="meta-box-label">Created By</div>
+            <div class="meta-box-val mono">${escapeHtml(active.createdBy || '—')}</div>
+          </div>
+          <div class="meta-box">
+            <div class="meta-box-label">Prior Remarks</div>
+            <div class="meta-box-val">${escapeHtml(active.remarks || 'Unlabelled')}</div>
+          </div>
+          <div class="meta-box">
+            <div class="meta-box-label">Auditor</div>
+            <div class="meta-box-val mono">${escapeHtml(active.auditor || '—')}</div>
+          </div>
         </div>
+
+        <div>
+          <div class="meta-box-label" style="margin-bottom: 6px;">Post Content</div>
+          <div class="content-excerpt">${formatPostContent(active.excerpt)}</div>
+        </div>
+
+        ${mediaHtml}
+
+        <div>
+          <div class="meta-box-label" style="margin-bottom: 8px;">Content Level</div>
+          <div class="level-selector" role="group" aria-label="Content Level">
+            ${[0, 1, 2, 3, 4, 5]
+              .map(
+                (lvl) =>
+                  `<button class="level-btn ${active.contentLevel === lvl ? 'is-active' : ''}" data-set-level="${lvl}" type="button">Level ${lvl}</button>`
+              )
+              .join('')}
+          </div>
+        </div>
+
         <div>
           <div class="meta-box-label" style="margin-bottom: 8px;">Taxonomy Labels (Click to toggle)</div>
           <div class="tag-picker">
@@ -750,17 +917,18 @@
               .join('')}
           </div>
         </div>
+
         <div>
           <label class="meta-box-label" for="custom-tag-input" style="display: block; margin-bottom: 6px;">Add Custom Taxonomy Tag</label>
           <div class="custom-tag-row">
-            <input id="custom-tag-input" class="text-input" type="text" placeholder="e.g. Regional Compliance, Documentary" maxlength="32" />
+            <input id="custom-tag-input" class="text-input" type="text" placeholder="e.g. Regional Compliance, Promo Share" maxlength="40" />
             <button id="add-custom-tag-btn" class="btn btn-secondary btn-sm" type="button">Add Tag</button>
           </div>
         </div>
       </div>
       <div class="inspector-actions">
-        <span style="font-size: 12px; color: var(--ink-muted);">Minimum 1 taxonomy label required to publish</span>
-        <button id="submit-tags-btn" class="btn btn-primary btn-sm" type="button">Save Tags &amp; Next</button>
+        <span style="font-size: 12px; color: var(--ink-muted);">Minimum 1 taxonomy label required to save</span>
+        <button id="submit-tags-btn" class="btn btn-primary btn-sm" type="button">${active.isTagged ? 'Update Tags' : 'Save Tags & Next'}</button>
       </div>
     `;
   }
@@ -776,6 +944,13 @@
     renderTagging();
   }
 
+  function setLevelOnActiveItem(level) {
+    const active = state.taggingQueue.find((i) => i.id === state.selectedTagId);
+    if (!active) return;
+    active.contentLevel = level;
+    renderTagging();
+  }
+
   function addCustomTag() {
     const input = document.getElementById('custom-tag-input');
     const active = state.taggingQueue.find((i) => i.id === state.selectedTagId);
@@ -785,32 +960,218 @@
     if (!active.selectedTags.includes(val)) {
       active.selectedTags.push(val);
     }
+    if (!active.suggestedTags.includes(val)) {
+      active.suggestedTags.push(val);
+    }
     renderTagging();
   }
 
   function submitActiveTaggingItem() {
-    const idx = state.taggingQueue.findIndex((i) => i.id === state.selectedTagId);
-    if (idx === -1) return;
-    const item = state.taggingQueue[idx];
+    const item = state.taggingQueue.find((i) => i.id === state.selectedTagId);
+    if (!item) return;
     if (item.selectedTags.length === 0) {
       showToast('Select at least one tag before saving.');
       return;
     }
 
-    state.taggingQueue.splice(idx, 1);
-    state.sessionTaggedDelta += 1;
-    state.recentActivity.unshift({
-      id: item.id,
-      summary: item.title,
-      workflow: 'Tagging',
-      result: `${item.selectedTags.length} tags applied`,
-      resultTone: 'info',
-      time: 'Just now',
-    });
+    const wasAlreadyTagged = item.isTagged;
+    item.isTagged = true;
+    item.remarks = 'Tagged - Analyst';
+
+    if (!wasAlreadyTagged) {
+      state.sessionTaggedDelta += 1;
+      state.recentActivity.unshift({
+        id: item.id,
+        summary: item.title,
+        workflow: 'Tagging',
+        result: `${item.selectedTags.length} tags · L${item.contentLevel}`,
+        resultTone: 'info',
+        time: 'Just now',
+      });
+    }
 
     showToast(`Saved ${item.selectedTags.length} tags for ${item.id}`);
+
+    // Advance selection to next untagged item in filtered view
+    const nextFiltered = getFilteredTagging();
+    if (nextFiltered.length > 0 && !nextFiltered.some((i) => i.id === state.selectedTagId)) {
+      state.selectedTagId = nextFiltered[0].id;
+    }
+
     renderTagging();
     renderDashboard();
+  }
+
+  function exportTaggingCsv() {
+    if (state.taggingQueue.length === 0) {
+      showToast('No items available to export.');
+      return;
+    }
+
+    const headers = [
+      'id',
+      'title',
+      'content',
+      'media_count',
+      'media_url',
+      'post_url',
+      'tags',
+      'configuration_id',
+      'content_level',
+      'created_by',
+      'creator_type',
+      'created_time',
+      'content_level_auditor',
+      'content_level_audit_time',
+      'remarks',
+      'tagging_status',
+    ];
+
+    const rows = state.taggingQueue.map((item) => ({
+      id: item.id,
+      title: item.rawTitle || '',
+      content: item.excerpt,
+      media_count: item.mediaCount,
+      media_url: item.mediaUrls.length > 0 ? item.mediaUrls.join(', ') : 'NULL',
+      post_url: item.postUrl || '',
+      tags: item.selectedTags.join(', '),
+      configuration_id: item.configurationId || '0',
+      content_level: item.contentLevel,
+      created_by: item.createdBy || '',
+      creator_type: item.creatorType || '',
+      created_time: item.createdTime || '',
+      content_level_auditor: item.auditor || '',
+      content_level_audit_time: item.auditTime || '',
+      remarks: item.remarks || '',
+      tagging_status: item.isTagged ? 'Tagged' : 'Pending',
+    }));
+
+    const csvText = window.VeritasImporter.toCsv(headers, rows);
+    const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const baseName = state.uploadedDataset
+      ? state.uploadedDataset.fileName.replace(/\.(xlsx|csv)$/i, '')
+      : 'veritas_tagging_export';
+    a.href = url;
+    a.download = `${baseName}_tagged.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showToast(`Exported ${rows.length.toLocaleString()} items to CSV`);
+  }
+
+  /* ========================================================================
+     Upload Modal Workflow
+     ======================================================================== */
+
+  function openUploadModal() {
+    const modal = document.getElementById('upload-modal');
+    if (!modal) return;
+    resetUploadModalState();
+    modal.hidden = false;
+  }
+
+  function closeUploadModal() {
+    const modal = document.getElementById('upload-modal');
+    if (!modal) return;
+    modal.hidden = true;
+    resetUploadModalState();
+  }
+
+  function resetUploadModalState() {
+    state.pendingUpload = null;
+    const fileInput = document.getElementById('dataset-file-input');
+    if (fileInput) fileInput.value = '';
+    const errEl = document.getElementById('upload-error');
+    if (errEl) {
+      errEl.hidden = true;
+      errEl.textContent = '';
+    }
+    const prevEl = document.getElementById('upload-preview');
+    if (prevEl) prevEl.hidden = true;
+    const confirmBtn = document.getElementById('confirm-upload-btn');
+    if (confirmBtn) confirmBtn.disabled = true;
+  }
+
+  async function handleFileSelection(file) {
+    if (!file) return;
+    const errEl = document.getElementById('upload-error');
+    const prevEl = document.getElementById('upload-preview');
+    const confirmBtn = document.getElementById('confirm-upload-btn');
+
+    errEl.hidden = true;
+    prevEl.hidden = true;
+    confirmBtn.disabled = true;
+
+    try {
+      const result = await window.VeritasImporter.parseUploadedFile(file);
+      if (result.items.length === 0) {
+        throw new Error('The uploaded file contains no data rows.');
+      }
+
+      state.pendingUpload = result;
+      const ugcCount = result.items.filter((i) => i.creatorType === 'UGC').length;
+      const writerCount = result.items.filter((i) => i.creatorType === 'Content Writer').length;
+      const mediaCount = result.items.filter((i) => i.mediaCount > 0).length;
+
+      document.getElementById('preview-file-name').textContent = result.fileName;
+      document.getElementById('preview-row-badge').textContent = `${result.items.length.toLocaleString()} rows`;
+      document.getElementById('preview-file-stats').textContent =
+        `${ugcCount.toLocaleString()} UGC · ${writerCount.toLocaleString()} Content Writer · ${mediaCount.toLocaleString()} with media`;
+
+      const colsEl = document.getElementById('preview-columns');
+      colsEl.innerHTML = result.headers
+        .slice(0, 16)
+        .map((h) => `<span class="preview-col-pill">${escapeHtml(h)}</span>`)
+        .join('');
+
+      prevEl.hidden = false;
+      confirmBtn.disabled = false;
+    } catch (err) {
+      state.pendingUpload = null;
+      errEl.textContent = err?.message || 'Unable to parse uploaded file.';
+      errEl.hidden = false;
+    }
+  }
+
+  function confirmDatasetImport() {
+    if (!state.pendingUpload) return;
+    const modeInput = document.querySelector('input[name="import-mode"]:checked');
+    const mode = modeInput ? modeInput.value : 'replace';
+    const { fileName, headers, items } = state.pendingUpload;
+
+    if (mode === 'replace') {
+      state.taggingQueue = items;
+    } else {
+      const existingIds = new Set(state.taggingQueue.map((i) => i.id));
+      const fresh = items.filter((i) => !existingIds.has(i.id));
+      state.taggingQueue = [...fresh, ...state.taggingQueue];
+    }
+
+    state.uploadedDataset = {
+      fileName,
+      totalRows: state.taggingQueue.length,
+      headers,
+    };
+
+    state.tagFilter = 'untagged';
+    state.tagSearch = '';
+    state.tagPage = 1;
+    state.selectedTagId = state.taggingQueue[0]?.id || null;
+
+    const searchInput = document.getElementById('tag-search-input');
+    if (searchInput) searchInput.value = '';
+    document.querySelectorAll('#tag-filters .filter-chip').forEach((chip) => {
+      chip.classList.toggle('is-active', chip.dataset.filter === 'untagged');
+    });
+
+    closeUploadModal();
+    switchTab('content-tagging');
+    renderTagging();
+    renderDashboard();
+    showToast(`Imported ${items.length.toLocaleString()} items from ${fileName}`);
   }
 
   /* ========================================================================
@@ -884,7 +1245,10 @@
     });
     document.getElementById('sidebar-backdrop')?.addEventListener('click', closeMobileSidebar);
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') closeMobileSidebar();
+      if (e.key === 'Escape') {
+        closeMobileSidebar();
+        closeUploadModal();
+      }
     });
 
     // Dashboard timeframe selector
@@ -913,6 +1277,47 @@
       btn.addEventListener('click', () => switchTab(btn.dataset.jump));
     });
 
+    // Upload modal triggers & interactions
+    document.getElementById('topbar-upload-btn')?.addEventListener('click', openUploadModal);
+    document.getElementById('open-upload-modal-btn')?.addEventListener('click', openUploadModal);
+    document.getElementById('close-upload-modal-btn')?.addEventListener('click', closeUploadModal);
+    document.getElementById('cancel-upload-btn')?.addEventListener('click', closeUploadModal);
+    document.getElementById('confirm-upload-btn')?.addEventListener('click', confirmDatasetImport);
+    document.getElementById('export-tagged-btn')?.addEventListener('click', exportTaggingCsv);
+
+    document.getElementById('upload-modal')?.addEventListener('click', (e) => {
+      if (e.target.id === 'upload-modal') closeUploadModal();
+    });
+
+    const dropzone = document.getElementById('upload-dropzone');
+    const fileInput = document.getElementById('dataset-file-input');
+
+    dropzone?.addEventListener('click', () => fileInput?.click());
+    dropzone?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        fileInput?.click();
+      }
+    });
+    dropzone?.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropzone.classList.add('is-dragover');
+    });
+    dropzone?.addEventListener('dragleave', () => {
+      dropzone.classList.remove('is-dragover');
+    });
+    dropzone?.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropzone.classList.remove('is-dragover');
+      const file = e.dataTransfer?.files?.[0];
+      if (file) handleFileSelection(file);
+    });
+
+    fileInput?.addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (file) handleFileSelection(file);
+    });
+
     // Moderation filter chips
     document.querySelectorAll('#mod-filters .filter-chip').forEach((chip) => {
       chip.addEventListener('click', () => {
@@ -938,15 +1343,34 @@
       handleModerationDecision(btn.dataset.modAction, btn.dataset.tone);
     });
 
-    // Tagging filter chips
+    // Tagging filter chips, search, and pagination
     document.querySelectorAll('#tag-filters .filter-chip').forEach((chip) => {
       chip.addEventListener('click', () => {
         state.tagFilter = chip.dataset.filter;
+        state.tagPage = 1;
         document.querySelectorAll('#tag-filters .filter-chip').forEach((c) => {
           c.classList.toggle('is-active', c === chip);
         });
         renderTagging();
       });
+    });
+
+    document.getElementById('tag-search-input')?.addEventListener('input', (e) => {
+      state.tagSearch = e.target.value;
+      state.tagPage = 1;
+      renderTagging();
+    });
+
+    document.getElementById('tag-prev-page')?.addEventListener('click', () => {
+      if (state.tagPage > 1) {
+        state.tagPage -= 1;
+        renderTagging();
+      }
+    });
+
+    document.getElementById('tag-next-page')?.addEventListener('click', () => {
+      state.tagPage += 1;
+      renderTagging();
     });
 
     // Tagging queue selection & inspector interactions
@@ -958,6 +1382,11 @@
     });
 
     document.getElementById('tag-inspector')?.addEventListener('click', (e) => {
+      const lvlBtn = e.target.closest('[data-set-level]');
+      if (lvlBtn) {
+        setLevelOnActiveItem(Number(lvlBtn.dataset.setLevel));
+        return;
+      }
       const tagBtn = e.target.closest('[data-toggle-tag]');
       if (tagBtn) {
         toggleTagOnActiveItem(tagBtn.dataset.toggleTag);

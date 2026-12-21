@@ -154,6 +154,14 @@
             <button class="segmented-btn" data-range="7d" type="button">7 Days</button>
             <button class="segmented-btn" data-range="30d" type="button">30 Days</button>
           </div>
+          <button id="topbar-upload-btn" class="btn btn-secondary" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="17 8 12 3 7 8" />
+              <line x1="12" y1="3" x2="12" y2="15" />
+            </svg>
+            <span>Upload Data</span>
+          </button>
           <button id="quick-review-btn" class="btn btn-primary" type="button">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <polygon points="5 3 19 12 5 21 5 3" />
@@ -380,18 +388,70 @@
           <div class="section-header">
             <div>
               <h2>Content Tagging</h2>
-              <p>Verify AI-suggested labels and apply structured taxonomy tags to incoming media.</p>
+              <p>Upload spreadsheet batches (.xlsx / .csv), inspect media and post context, and apply taxonomy tags.</p>
             </div>
+            <div class="section-actions">
+              <button id="open-upload-modal-btn" class="btn btn-primary" type="button">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="17 8 12 3 7 8" />
+                  <line x1="12" y1="3" x2="12" y2="15" />
+                </svg>
+                <span>Upload Data (.xlsx / .csv)</span>
+              </button>
+              <button id="export-tagged-btn" class="btn btn-secondary" type="button">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="7 10 12 15 17 10" />
+                  <line x1="12" y1="15" x2="12" y2="3" />
+                </svg>
+                <span>Export CSV</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Active Uploaded Dataset Banner -->
+          <div id="upload-dataset-banner" class="dataset-banner" hidden>
+            <div class="dataset-banner-info">
+              <span class="pill pill-info">Active Batch</span>
+              <strong id="dataset-file-name" class="mono"></strong>
+              <span id="dataset-summary-text" class="dataset-banner-meta"></span>
+            </div>
+            <div class="dataset-banner-progress">
+              <span id="dataset-progress-label" class="mono">0 / 0 tagged</span>
+            </div>
+          </div>
+
+          <!-- Tagging Toolbar: Filters + Search -->
+          <div class="tagging-toolbar">
             <div id="tag-filters" class="filter-bar" role="group" aria-label="Filter content tagging queue">
-              <button class="filter-chip is-active" data-filter="all" type="button">All Formats</button>
-              <button class="filter-chip" data-filter="Article" type="button">Articles</button>
-              <button class="filter-chip" data-filter="Video" type="button">Video</button>
-              <button class="filter-chip" data-filter="Listing" type="button">Listings</button>
+              <button class="filter-chip is-active" data-filter="untagged" type="button">Untagged</button>
+              <button class="filter-chip" data-filter="all" type="button">All Items</button>
+              <button class="filter-chip" data-filter="UGC" type="button">UGC</button>
+              <button class="filter-chip" data-filter="Content Writer" type="button">Content Writer</button>
+              <button class="filter-chip" data-filter="has-media" type="button">Has Media</button>
+              <button class="filter-chip" data-filter="tagged" type="button">Tagged</button>
+            </div>
+            <div class="search-box">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="8" />
+                <line x1="21" y1="21" x2="16.65" y2="16.65" />
+              </svg>
+              <input id="tag-search-input" class="search-input" type="search" placeholder="Search ID, title, content, creator, or tag…" aria-label="Search tagging queue" />
             </div>
           </div>
 
           <div class="workspace-split">
-            <div id="tag-queue-list" class="queue-list" aria-label="Pending content tagging items"></div>
+            <div class="queue-column">
+              <div id="tag-queue-list" class="queue-list" aria-label="Content tagging items"></div>
+              <div id="tag-pagination" class="pagination-bar" hidden>
+                <span id="tag-page-info" class="mono pagination-info"></span>
+                <div class="pagination-btns">
+                  <button id="tag-prev-page" class="btn btn-secondary btn-sm" type="button">Prev</button>
+                  <button id="tag-next-page" class="btn btn-secondary btn-sm" type="button">Next</button>
+                </div>
+              </div>
+            </div>
             <div id="tag-inspector" class="inspector-card" aria-live="polite"></div>
           </div>
         </section>
@@ -481,9 +541,71 @@
     </div>
   </div>
 
+  <!-- Upload Dataset Modal -->
+  <div id="upload-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="upload-modal-title" hidden>
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <div>
+          <h2 id="upload-modal-title" class="modal-title">Upload Content for Tagging</h2>
+          <p class="modal-subtitle">Import an Excel (.xlsx) or CSV (.csv) export directly into your Content Tagging queue.</p>
+        </div>
+        <button id="close-upload-modal-btn" class="modal-close" type="button" aria-label="Close upload dialog">&times;</button>
+      </div>
+
+      <div class="modal-body">
+        <div id="upload-dropzone" class="upload-dropzone" tabindex="0" role="button" aria-label="Select or drop an Excel or CSV file">
+          <input id="dataset-file-input" type="file" accept=".xlsx,.csv" class="sr-only" />
+          <div class="dropzone-icon" aria-hidden="true">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="17 8 12 3 7 8" />
+              <line x1="12" y1="3" x2="12" y2="15" />
+            </svg>
+          </div>
+          <div class="dropzone-title">Drop your <strong>.xlsx</strong> or <strong>.csv</strong> file here</div>
+          <div class="dropzone-sub">or click to browse from your computer &middot; processed locally in your browser</div>
+        </div>
+
+        <div id="upload-error" class="upload-alert upload-alert-error" hidden></div>
+
+        <div id="upload-preview" class="upload-preview" hidden>
+          <div class="upload-preview-head">
+            <div>
+              <div id="preview-file-name" class="mono" style="font-weight: 600; font-size: 13px;"></div>
+              <div id="preview-file-stats" style="font-size: 12.5px; color: var(--ink-secondary); margin-top: 2px;"></div>
+            </div>
+            <span id="preview-row-badge" class="pill pill-success">0 rows</span>
+          </div>
+          <div id="preview-columns" class="preview-columns"></div>
+          <div class="import-mode-row">
+            <label class="radio-option">
+              <input type="radio" name="import-mode" value="replace" checked />
+              <span>Replace current queue</span>
+            </label>
+            <label class="radio-option">
+              <input type="radio" name="import-mode" value="append" />
+              <span>Append to existing queue</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="schema-hint">
+          <div class="schema-hint-title">Supported columns</div>
+          <div class="schema-hint-cols mono">id, title, content, media_count, media_url, post_url, tags, content_level, created_by, creator_type, created_time, content_level_auditor, remarks</div>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button id="cancel-upload-btn" class="btn btn-secondary" type="button">Cancel</button>
+        <button id="confirm-upload-btn" class="btn btn-primary" type="button" disabled>Import into Tagging Queue</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast Notification Container -->
   <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
 
+  <script src="importer.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
