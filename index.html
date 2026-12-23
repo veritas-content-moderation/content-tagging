@@ -361,7 +361,7 @@
         </section>
 
         <!-- ================================================================
-             TAB 2: MODERATION
+             TAB 2: MODERATION (Queue Lobby -> 1-at-a-Time Workstation)
              ================================================================ -->
         <section id="panel-moderation" class="tab-panel" role="tabpanel" aria-labelledby="nav-moderation">
           <!-- Queue Selection Lobby (Default View) -->
@@ -369,23 +369,33 @@
             <div class="section-header">
               <div>
                 <h2>Select a Moderation Queue</h2>
-                <p>Choose the content queue you want to moderate. Tasks load once you enter a queue.</p>
+                <p>Upload a spreadsheet to auto-distribute tasks by <code>content_type</code>, then pick a queue to moderate 1 item at a time.</p>
               </div>
               <div class="section-actions">
-                <button id="mod-lobby-upload-btn" class="btn btn-secondary" type="button">
+                <button id="mod-lobby-upload-btn" class="btn btn-primary" type="button">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
                     <polyline points="17 8 12 3 7 8" />
                     <line x1="12" y1="3" x2="12" y2="15" />
                   </svg>
-                  <span>Upload Queue Data</span>
+                  <span>Upload Data (.xlsx / .csv)</span>
                 </button>
+              </div>
+            </div>
+            <div id="mod-lobby-batch-banner" class="dataset-banner" hidden>
+              <div class="dataset-banner-info">
+                <span class="pill pill-info">Uploaded Batch</span>
+                <strong id="mod-lobby-file-name" class="mono"></strong>
+                <span id="mod-lobby-summary" class="dataset-banner-meta"></span>
+              </div>
+              <div class="dataset-banner-progress">
+                <span id="mod-lobby-progress" class="mono">0 moderated</span>
               </div>
             </div>
             <div id="mod-queue-grid" class="queue-picker-grid" aria-label="Available moderation queues"></div>
           </div>
 
-          <!-- Active Queue Workspace (Shown After Selecting a Queue) -->
+          <!-- Active Queue 1-at-a-Time Workstation (Shown After Selecting a Queue) -->
           <div id="mod-workspace" class="queue-workspace" hidden>
             <div class="active-queue-bar">
               <div class="active-queue-left">
@@ -398,28 +408,30 @@
               <div class="active-queue-right">
                 <label class="queue-switch-label" for="mod-queue-switch">Switch queue</label>
                 <select id="mod-queue-switch" class="queue-select" aria-label="Switch moderation queue"></select>
+                <button id="mod-workspace-upload-btn" class="btn btn-secondary btn-sm" type="button">Upload</button>
+                <button id="export-mod-btn" class="btn btn-secondary btn-sm" type="button">Export CSV</button>
               </div>
             </div>
 
-            <div class="workspace-toolbar">
-              <div id="mod-filters" class="filter-bar" role="group" aria-label="Filter moderation queue">
-                <button class="filter-chip is-active" data-filter="all" type="button">All Pending</button>
-                <button class="filter-chip" data-filter="high" type="button">High Severity</button>
-                <button class="filter-chip" data-filter="medium" type="button">Medium</button>
-                <button class="filter-chip" data-filter="low" type="button">Low</button>
+            <div class="single-task-strip">
+              <div class="single-task-stats">
+                <span id="mod-queue-counter" class="mono queue-counter-pill">0 remaining</span>
+                <span id="mod-completed-counter" class="mono queue-counter-pill is-done">0 completed</span>
               </div>
-              <span id="mod-queue-counter" class="mono queue-counter-pill">0 pending</span>
+              <div class="single-task-timer">
+                <span class="timer-label">Handle Time</span>
+                <span id="mod-task-timer" class="mono timer-value">00:00</span>
+              </div>
             </div>
 
-            <div class="workspace-split">
-              <div id="mod-queue-list" class="queue-list" aria-label="Pending moderation items"></div>
-              <div id="mod-inspector" class="inspector-card" aria-live="polite"></div>
+            <div class="single-task-stage">
+              <div id="mod-inspector" class="inspector-card single-task-card" aria-live="polite"></div>
             </div>
           </div>
         </section>
 
         <!-- ================================================================
-             TAB 3: CONTENT TAGGING
+             TAB 3: CONTENT TAGGING (Queue Lobby -> 1-at-a-Time Workstation)
              ================================================================ -->
         <section id="panel-content-tagging" class="tab-panel" role="tabpanel" aria-labelledby="nav-content-tagging">
           <!-- Queue Selection Lobby (Default View) -->
@@ -427,7 +439,7 @@
             <div class="section-header">
               <div>
                 <h2>Select a Content Tagging Queue</h2>
-                <p>Choose a queue type to open its tagging tasks, or upload a spreadsheet batch (.xlsx / .csv).</p>
+                <p>Choose a queue to tag items 1 at a time, or upload a file to auto-distribute by <code>content_type</code>.</p>
               </div>
               <div class="section-actions">
                 <button id="tag-lobby-upload-btn" class="btn btn-primary" type="button">
@@ -443,7 +455,7 @@
             <div id="tag-queue-grid" class="queue-picker-grid" aria-label="Available content tagging queues"></div>
           </div>
 
-          <!-- Active Queue Workspace (Shown After Selecting a Queue) -->
+          <!-- Active Queue 1-at-a-Time Workstation (Shown After Selecting a Queue) -->
           <div id="tag-workspace" class="queue-workspace" hidden>
             <div class="active-queue-bar">
               <div class="active-queue-left">
@@ -456,22 +468,8 @@
               <div class="active-queue-right">
                 <label class="queue-switch-label" for="tag-queue-switch">Switch queue</label>
                 <select id="tag-queue-switch" class="queue-select" aria-label="Switch content tagging queue"></select>
-                <button id="open-upload-modal-btn" class="btn btn-primary btn-sm" type="button">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                    <polyline points="17 8 12 3 7 8" />
-                    <line x1="12" y1="3" x2="12" y2="15" />
-                  </svg>
-                  <span>Upload</span>
-                </button>
-                <button id="export-tagged-btn" class="btn btn-secondary btn-sm" type="button">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                    <polyline points="7 10 12 15 17 10" />
-                    <line x1="12" y1="15" x2="12" y2="3" />
-                  </svg>
-                  <span>Export CSV</span>
-                </button>
+                <button id="open-upload-modal-btn" class="btn btn-primary btn-sm" type="button">Upload</button>
+                <button id="export-tagged-btn" class="btn btn-secondary btn-sm" type="button">Export CSV</button>
               </div>
             </div>
 
@@ -487,37 +485,19 @@
               </div>
             </div>
 
-            <!-- Tagging Toolbar: Filters + Search -->
-            <div class="tagging-toolbar">
-              <div id="tag-filters" class="filter-bar" role="group" aria-label="Filter content tagging queue">
-                <button class="filter-chip is-active" data-filter="untagged" type="button">Untagged</button>
-                <button class="filter-chip" data-filter="all" type="button">All Items</button>
-                <button class="filter-chip" data-filter="UGC" type="button">UGC</button>
-                <button class="filter-chip" data-filter="Content Writer" type="button">Content Writer</button>
-                <button class="filter-chip" data-filter="has-media" type="button">Has Media</button>
-                <button class="filter-chip" data-filter="tagged" type="button">Tagged</button>
+            <div class="single-task-strip">
+              <div class="single-task-stats">
+                <span id="tag-remaining-counter" class="mono queue-counter-pill">0 remaining</span>
+                <span id="tag-completed-counter" class="mono queue-counter-pill is-done">0 tagged</span>
               </div>
-              <div class="search-box">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <circle cx="11" cy="11" r="8" />
-                  <line x1="21" y1="21" x2="16.65" y2="16.65" />
-                </svg>
-                <input id="tag-search-input" class="search-input" type="search" placeholder="Search ID, title, content, creator, or tag…" aria-label="Search tagging queue" />
+              <div class="single-task-timer">
+                <span class="timer-label">Handle Time</span>
+                <span id="tag-task-timer" class="mono timer-value">00:00</span>
               </div>
             </div>
 
-            <div class="workspace-split">
-              <div class="queue-column">
-                <div id="tag-queue-list" class="queue-list" aria-label="Content tagging items"></div>
-                <div id="tag-pagination" class="pagination-bar" hidden>
-                  <span id="tag-page-info" class="mono pagination-info"></span>
-                  <div class="pagination-btns">
-                    <button id="tag-prev-page" class="btn btn-secondary btn-sm" type="button">Prev</button>
-                    <button id="tag-next-page" class="btn btn-secondary btn-sm" type="button">Next</button>
-                  </div>
-                </div>
-              </div>
-              <div id="tag-inspector" class="inspector-card" aria-live="polite"></div>
+            <div class="single-task-stage">
+              <div id="tag-inspector" class="inspector-card single-task-card" aria-live="polite"></div>
             </div>
           </div>
         </section>
@@ -633,8 +613,8 @@
     <div class="modal-dialog">
       <div class="modal-header">
         <div>
-          <h2 id="upload-modal-title" class="modal-title">Upload Queue Data</h2>
-          <p class="modal-subtitle">Import an Excel (.xlsx) or CSV (.csv) export into a specific moderation or tagging queue.</p>
+          <h2 id="upload-modal-title" class="modal-title">Upload &amp; Distribute Queue Data</h2>
+          <p class="modal-subtitle">Upload an Excel (.xlsx) or CSV (.csv) file. Rows automatically distribute across queues by <code>content_type</code>.</p>
         </div>
         <button id="close-upload-modal-btn" class="modal-close" type="button" aria-label="Close upload dialog">&times;</button>
       </div>
@@ -644,21 +624,24 @@
           <div class="form-field">
             <label class="meta-box-label" for="upload-target-workflow">Target Workflow</label>
             <select id="upload-target-workflow" class="queue-select">
-              <option value="content-tagging">Content Tagging</option>
               <option value="moderation">Moderation</option>
+              <option value="content-tagging">Content Tagging</option>
+              <option value="both">Both (Moderation &amp; Tagging)</option>
             </select>
           </div>
           <div class="form-field">
-            <label class="meta-box-label" for="upload-target-queue">Target Queue</label>
+            <label class="meta-box-label" for="upload-target-queue">Queue Routing</label>
             <select id="upload-target-queue" class="queue-select">
-              <option value="auto">Auto-detect from media / column</option>
-              <option value="dynamic-video">Dynamic Video Moderation</option>
-              <option value="dynamic-image">Dynamic Image Moderation</option>
-              <option value="dynamic-text">Dynamic Text Moderation</option>
+              <option value="auto">Auto-distribute by content_type</option>
+              <option value="dynamic_video">Dynamic Video Moderation</option>
+              <option value="dynamic_image">Dynamic Image Moderation</option>
+              <option value="dynamic_text">Dynamic Text Moderation</option>
+              <option value="comment_image">Comment Image Moderation</option>
+              <option value="comment_text">Comment Text Moderation</option>
               <option value="avatar">Avatar Moderation</option>
               <option value="nickname">Nickname Moderation</option>
               <option value="profile">Profile Moderation</option>
-              <option value="game-review">Game Review Moderation</option>
+              <option value="game_review">Game Review Moderation</option>
             </select>
           </div>
         </div>
@@ -673,7 +656,7 @@
             </svg>
           </div>
           <div class="dropzone-title">Drop your <strong>.xlsx</strong> or <strong>.csv</strong> file here</div>
-          <div class="dropzone-sub">or click to browse from your computer &middot; processed locally in your browser</div>
+          <div class="dropzone-sub">or click to browse &middot; auto-distributes by <code>content_type</code> locally in your browser</div>
         </div>
 
         <div id="upload-error" class="upload-alert upload-alert-error" hidden></div>
@@ -682,32 +665,35 @@
           <div class="upload-preview-head">
             <div>
               <div id="preview-file-name" class="mono" style="font-weight: 600; font-size: 13px;"></div>
-              <div id="preview-file-stats" style="font-size: 12.5px; color: var(--ink-secondary); margin-top: 2px;"></div>
+              <div id="preview-file-stats" style="font-size: 12px; color: var(--ink-secondary); margin-top: 2px;"></div>
             </div>
             <span id="preview-row-badge" class="pill pill-success">0 rows</span>
           </div>
-          <div id="preview-columns" class="preview-columns"></div>
+          <div>
+            <div class="meta-box-label" style="margin-bottom: 6px;">Queue Distribution Preview</div>
+            <div id="preview-distribution" class="distribution-chips"></div>
+          </div>
           <div class="import-mode-row">
             <label class="radio-option">
               <input type="radio" name="import-mode" value="replace" checked />
-              <span>Replace target queue items</span>
+              <span>Replace affected queues</span>
             </label>
             <label class="radio-option">
               <input type="radio" name="import-mode" value="append" />
-              <span>Append to existing queue</span>
+              <span>Append to existing queues</span>
             </label>
           </div>
         </div>
 
         <div class="schema-hint">
           <div class="schema-hint-title">Supported columns</div>
-          <div class="schema-hint-cols mono">id, title, content, media_count, media_url, post_url, tags, content_level, created_by, creator_type, created_time, content_level_auditor, remarks, queue_type</div>
+          <div class="schema-hint-cols mono">content_id / id, content_type, tenant, title, content, media_count, media_urls / media_url, created_by, created_time, content_level, audit_status, auditor_selected_tag, audit_remark</div>
         </div>
       </div>
 
       <div class="modal-footer">
         <button id="cancel-upload-btn" class="btn btn-secondary" type="button">Cancel</button>
-        <button id="confirm-upload-btn" class="btn btn-primary" type="button" disabled>Import into Queue</button>
+        <button id="confirm-upload-btn" class="btn btn-primary" type="button" disabled>Distribute into Queues</button>
       </div>
     </div>
   </div>

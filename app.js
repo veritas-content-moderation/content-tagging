@@ -1,6 +1,6 @@
 /**
  * Veritas — Content Moderation & Tagging Studio
- * Interactive Workspace State, Queue Selection, File Upload & Live Stats
+ * 1-at-a-Time Moderation & Tagging Workstations, Automatic content_type Distribution & Live Stats
  */
 
 (() => {
@@ -15,24 +15,38 @@
 
   const QUEUE_TYPES = [
     {
-      id: 'dynamic-video',
+      id: 'dynamic_video',
       name: 'Dynamic Video Moderation',
       category: 'Dynamic Feed',
-      description: 'Short-form videos, gameplay reels, and user-uploaded clips.',
+      description: 'Short-form videos, gameplay reels, and HLS video clips.',
       slaTarget: '10m SLA',
     },
     {
-      id: 'dynamic-image',
+      id: 'dynamic_image',
       name: 'Dynamic Image Moderation',
       category: 'Dynamic Feed',
       description: 'Feed photos, screenshots, memes, and multi-image posts.',
       slaTarget: '12m SLA',
     },
     {
-      id: 'dynamic-text',
+      id: 'dynamic_text',
       name: 'Dynamic Text Moderation',
       category: 'Dynamic Feed',
-      description: 'Community posts, hashtag threads, replies, and share links.',
+      description: 'Community posts, hashtag threads, titles, and shared links.',
+      slaTarget: '15m SLA',
+    },
+    {
+      id: 'comment_image',
+      name: 'Comment Image Moderation',
+      category: 'Comments',
+      description: 'Image attachments posted inside community comment threads.',
+      slaTarget: '12m SLA',
+    },
+    {
+      id: 'comment_text',
+      name: 'Comment Text Moderation',
+      category: 'Comments',
+      description: 'Text replies, community discussions, and comment mentions.',
       slaTarget: '15m SLA',
     },
     {
@@ -46,7 +60,7 @@
       id: 'nickname',
       name: 'Nickname Moderation',
       category: 'Identity',
-      description: 'Display names, handles, profanity filters, and impersonation.',
+      description: 'Display names, handles, profanity checks, and impersonation.',
       slaTarget: '10m SLA',
     },
     {
@@ -57,7 +71,7 @@
       slaTarget: '20m SLA',
     },
     {
-      id: 'game-review',
+      id: 'game_review',
       name: 'Game Review Moderation',
       category: 'Store & Community',
       description: 'Player ratings, game reviews, promo spam, and feedback threads.',
@@ -65,10 +79,25 @@
     },
   ];
 
-  const QUEUE_MAP = Object.fromEntries(QUEUE_TYPES.map((q) => [q.id, q]));
+  const VIOLATION_TAGS = [
+    'betting advertising',
+    'low-quality meaningless',
+    'marketing advertising',
+    'implicit and uncivilized language',
+    'contact details',
+    'Negative Reviews',
+    'pornographic depiction',
+    'perverted porn',
+    'personal attacks',
+    'uncivilized language',
+    'bullying',
+    'discrimination and insult',
+    'sexual harassment',
+  ];
+
+  const REMARK_CODES = ['GR', 'PC', 'NGC', 'NGN'];
 
   const DAILY_GOAL = 300;
-  const TAG_PAGE_SIZE = 25;
 
   const state = {
     activeTab: 'dashboard',
@@ -76,20 +105,24 @@
     sessionModeratedDelta: 0,
     sessionTaggedDelta: 0,
 
-    // Per-tab selected queue (null = show Queue Selection Lobby first)
+    // Per-tab selected queue (null = Queue Selection Lobby)
     selectedModQueue: null,
     selectedTagQueue: null,
     selectedQaQueue: null,
 
-    modFilter: 'all',
-    selectedModId: null,
-    tagFilter: 'untagged',
-    tagSearch: '',
-    tagPage: 1,
-    selectedTagId: null,
+    // Single-task draft inputs (reset on each new item)
+    draftViolationTag: '',
+    draftRemarkCode: '',
+    draftRemarkNote: '',
+    modTaskStartTime: null,
+    tagTaskStartTime: null,
 
-    uploadedDataset: null, // { fileName, totalRows, headers }
-    pendingUpload: null,   // { fileName, headers, items, file }
+    // Completed moderation log for CSV export & session counters
+    moderatedResults: [],
+
+    uploadedModBatch: null, // { fileName, totalRows }
+    uploadedTagBatch: null, // { fileName, totalRows }
+    pendingUpload: null,    // { fileName, headers, detectedSchema, items, file }
 
     statsByRange: {
       today: {
@@ -116,9 +149,9 @@
           { label: '15:00', mod: 22, tag: 13 },
         ],
         modMix: [
-          { name: 'Approved (Policy Safe)', pct: 64, color: 'var(--status-success)' },
-          { name: 'Removed (Violation)', pct: 21, color: 'var(--status-danger)' },
-          { name: 'Escalated to Policy Lead', pct: 15, color: 'var(--status-warning)' },
+          { name: 'Approved (No Violation)', pct: 74, color: 'var(--status-success)' },
+          { name: 'Rejected (Violation)', pct: 18, color: 'var(--status-danger)' },
+          { name: 'Escalated to Tier 2', pct: 8, color: 'var(--status-warning)' },
         ],
         tagMix: [
           { name: 'Brand Suitability', pct: 41, color: 'var(--accent-primary)' },
@@ -150,9 +183,9 @@
           { label: 'Sun', mod: 148, tag: 94 },
         ],
         modMix: [
-          { name: 'Approved (Policy Safe)', pct: 66, color: 'var(--status-success)' },
-          { name: 'Removed (Violation)', pct: 20, color: 'var(--status-danger)' },
-          { name: 'Escalated to Policy Lead', pct: 14, color: 'var(--status-warning)' },
+          { name: 'Approved (No Violation)', pct: 76, color: 'var(--status-success)' },
+          { name: 'Rejected (Violation)', pct: 17, color: 'var(--status-danger)' },
+          { name: 'Escalated to Tier 2', pct: 7, color: 'var(--status-warning)' },
         ],
         tagMix: [
           { name: 'Brand Suitability', pct: 39, color: 'var(--accent-primary)' },
@@ -181,9 +214,9 @@
           { label: 'Wk 4', mod: 1042, tag: 688 },
         ],
         modMix: [
-          { name: 'Approved (Policy Safe)', pct: 65, color: 'var(--status-success)' },
-          { name: 'Removed (Violation)', pct: 22, color: 'var(--status-danger)' },
-          { name: 'Escalated to Policy Lead', pct: 13, color: 'var(--status-warning)' },
+          { name: 'Approved (No Violation)', pct: 75, color: 'var(--status-success)' },
+          { name: 'Rejected (Violation)', pct: 18, color: 'var(--status-danger)' },
+          { name: 'Escalated to Tier 2', pct: 7, color: 'var(--status-warning)' },
         ],
         tagMix: [
           { name: 'Brand Suitability', pct: 43, color: 'var(--accent-primary)' },
@@ -195,249 +228,196 @@
 
     recentActivity: [
       {
-        id: 'MOD-4820',
-        summary: 'Community thread on supplement dosage claims',
-        workflow: 'Dynamic Text',
-        result: 'Removed',
+        id: '6341068275341384284',
+        summary: 'Dynamic image post flagged for betting advertising',
+        workflow: 'Dynamic Image',
+        result: 'Rejected',
         resultTone: 'danger',
         time: '4m ago',
       },
       {
-        id: 'TAG-9103',
-        summary: 'Short-form clip: Holiday Tournament Highlights',
+        id: '576460752307176511',
+        summary: 'Apolaki Game Flex — 12 Games of Christmas',
         workflow: 'Dynamic Video',
-        result: '4 tags applied',
-        resultTone: 'info',
+        result: 'Approved',
+        resultTone: 'success',
         time: '9m ago',
       },
       {
-        id: 'MOD-4819',
-        summary: 'User display handle review — official_admin_ph',
+        id: '8935141660709830536',
+        summary: 'Nickname review: CasinoRoyale08',
         workflow: 'Nickname',
-        result: 'Removed',
-        resultTone: 'danger',
+        result: 'Approved',
+        resultTone: 'success',
         time: '15m ago',
       },
       {
-        id: 'TAG-9102',
-        summary: 'Player review: Color Game Tournament Season 4',
-        workflow: 'Game Review',
-        result: '3 tags applied',
-        resultTone: 'info',
+        id: '5188146770738505390',
+        summary: 'Community comment image — Tuesday check-in',
+        workflow: 'Comment Image',
+        result: 'Approved',
+        resultTone: 'success',
         time: '23m ago',
       },
       {
-        id: 'MOD-4818',
-        summary: 'Profile bio linking to unverified external payout form',
-        workflow: 'Profile',
-        result: 'Escalated',
-        resultTone: 'warning',
+        id: '5476377146886276419',
+        summary: 'Text post flagged as low-quality meaningless',
+        workflow: 'Dynamic Text',
+        result: 'Rejected',
+        resultTone: 'danger',
         time: '31m ago',
       },
     ],
 
     moderationQueue: [
-      // Dynamic Video Moderation
       {
-        id: 'VID-2101',
-        queueType: 'dynamic-video',
-        title: 'Gameplay clip with unverified third-party top-up overlay',
-        severity: 'high',
-        policy: 'Unauthorized Commercial / Scam Overlay',
-        source: 'Dynamic Video Feed',
-        confidence: '91% model flag',
-        sla: '05m left',
-        excerpt:
-          '00:28 vertical clip showing a screen recording with a pinned banner advertising “50% discounted wallet credits via external Telegram agent.”',
+        id: '576460752307176511',
+        tenant: 'BP',
+        contentType: 'dynamic_video',
+        queueType: 'dynamic_video',
+        title: 'Apolaki Game Flex',
+        excerpt: "It's Day 9 of our 12 Games of Christmas\n#12GamesOfChristmas\n#Apolaki",
+        createdBy: 'bingoplus31ui2h',
+        createdTime: '2026-12-22 07:33:00',
+        mediaCount: 1,
+        mediaUrls: [],
+        contentLevel: 2,
+        remarks: 'GR',
       },
       {
-        id: 'VID-2102',
-        queueType: 'dynamic-video',
-        title: 'Live win reaction reel with loud background music',
-        severity: 'low',
-        policy: 'Copyright / Audio Check',
-        source: 'Dynamic Video Feed',
-        confidence: '62% model flag',
-        sla: '18m left',
-        excerpt:
-          '00:19 celebration video from community tournament finals; background audio contains brief chart-track excerpt.',
-      },
-
-      // Dynamic Image Moderation
-      {
-        id: 'IMG-3201',
-        queueType: 'dynamic-image',
-        title: 'Screenshot post displaying phone number and QR code',
-        severity: 'high',
-        policy: 'PII / Off-Platform Solicitation',
-        source: 'Dynamic Image Feed',
-        confidence: '89% model flag',
-        sla: '07m left',
-        excerpt:
-          '2-image carousel containing a cropped payment receipt and a personal QR code inviting users to DM for private group entry.',
+        id: '4323455642279401692',
+        tenant: 'BP',
+        contentType: 'dynamic_image',
+        queueType: 'dynamic_image',
+        title: '#akoyaki',
+        excerpt: '{hashtag:Apolaki_864691128455555248} \nChecking tonight’s community challenge board.',
+        createdBy: 'gpr2pp76',
+        createdTime: '2026-12-22 14:25:03',
+        mediaCount: 1,
+        mediaUrls: [],
+        contentLevel: 0,
+        remarks: '',
       },
       {
-        id: 'IMG-3202',
-        queueType: 'dynamic-image',
-        title: 'Holiday meme graphic posted to community feed',
-        severity: 'medium',
-        policy: 'Harassment / Mild Profanity',
-        source: 'Dynamic Image Feed',
-        confidence: '74% model flag',
-        sla: '16m left',
-        excerpt:
-          'User-submitted meme image joking about losing streaks with mild slang text overlaid across the bottom caption.',
-      },
-
-      // Dynamic Text Moderation
-      {
-        id: 'MOD-4821',
-        queueType: 'dynamic-text',
-        title: 'Sponsored giveaway post linking to external form',
-        severity: 'high',
-        policy: 'Deceptive Financial / Phishing',
-        source: 'Community Feed',
-        confidence: '92% model flag',
-        sla: '06m left',
-        excerpt:
-          '“Limited 2-hour verification drop! Enter your account recovery code on our partner portal to claim early creator payout credits before midnight.”',
+        id: '5476377146886276419',
+        tenant: 'BP',
+        contentType: 'dynamic_text',
+        queueType: 'dynamic_text',
+        title: 'Quick feed test post',
+        excerpt: 'hhhhugfufghgffuff — checking if keyboard spam triggers low-quality filter.',
+        createdBy: 'bingoplusu6vet2',
+        createdTime: '2026-12-22 13:46:42',
+        mediaCount: 0,
+        mediaUrls: [],
+        contentLevel: 0,
+        remarks: '',
       },
       {
-        id: 'MOD-4824',
-        queueType: 'dynamic-text',
-        title: 'Automated repost of regional weather advisory',
-        severity: 'low',
-        policy: 'Duplicate / Spam Signals',
-        source: 'Community Feed',
-        confidence: '61% model flag',
-        sla: '29m left',
-        excerpt:
-          '“Advisory update: Coastal winds expected to reach 55 km/h through Tuesday morning. Commuters advised to monitor transit alerts.”',
+        id: '5188146770738505390',
+        tenant: 'BP',
+        contentType: 'comment_image',
+        queueType: 'comment_image',
+        title: '',
+        excerpt: 'Ang saya ng tuesday ko tamang higa lang tamang pindot sa cp hooorayyy!',
+        createdBy: 'lp3c2z04d',
+        createdTime: '2026-12-22 22:55:59',
+        mediaCount: 1,
+        mediaUrls: [],
+        contentLevel: 1,
+        remarks: '',
       },
-
-      // Avatar Moderation
       {
-        id: 'AVT-5011',
+        id: '6917529027648770651',
+        tenant: 'BP',
+        contentType: 'comment_text',
+        queueType: 'comment_text',
+        title: '',
+        excerpt: 'Sali sa mga events dito sa community ka-Buenas!',
+        createdBy: 'lpdts6by',
+        createdTime: '2026-12-22 09:26:08',
+        mediaCount: 0,
+        mediaUrls: [],
+        contentLevel: 1,
+        remarks: '',
+      },
+      {
+        id: '2882303761523857900',
+        tenant: 'BP',
+        contentType: 'avatar',
         queueType: 'avatar',
-        title: 'Avatar using official Veritas Support badge template',
-        severity: 'high',
-        policy: 'Staff Impersonation',
-        source: 'User Avatar Upload',
-        confidence: '94% model flag',
-        sla: '08m left',
-        excerpt:
-          'Circular avatar image featuring the brand shield emblem and bold text reading “OFFICIAL ADMIN — DM FOR REFUND.”',
+        title: 'Avatar Upload #2882303761523857900',
+        excerpt: '',
+        createdBy: 'jtabb552',
+        createdTime: '2026-12-22 15:47:01',
+        mediaCount: 1,
+        mediaUrls: [],
+        contentLevel: 1,
+        remarks: '',
       },
       {
-        id: 'AVT-5012',
-        queueType: 'avatar',
-        title: 'Stylized esports mascot portrait upload',
-        severity: 'low',
-        policy: 'Borderline Visual Classifier',
-        source: 'User Avatar Upload',
-        confidence: '58% model flag',
-        sla: '24m left',
-        excerpt:
-          'Illustrated neon arcade character avatar flagged for bright contrast; no policy violations detected on visual preview.',
-      },
-
-      // Nickname Moderation
-      {
-        id: 'NCK-6101',
+        id: '8935141660709830536',
+        tenant: 'BP',
+        contentType: 'nickname',
         queueType: 'nickname',
-        title: 'Handle update: "Support_Admin_Payout99"',
-        severity: 'high',
-        policy: 'Impersonation / Account Safety',
-        source: 'Display Name Change',
-        confidence: '95% model flag',
-        sla: '04m left',
-        excerpt:
-          'Requested display nickname: "Support_Admin_Payout99" (previous handle: "player_marco88"). Matches protected staff keyword list.',
+        title: 'CasinoRoyale08',
+        excerpt: 'CasinoRoyale08',
+        createdBy: 'bingoplusc1t2h3',
+        createdTime: '2026-12-22 07:00:44',
+        mediaCount: 0,
+        mediaUrls: [],
+        contentLevel: 1,
+        remarks: '',
       },
-      {
-        id: 'NCK-6102',
-        queueType: 'nickname',
-        title: 'Handle update: "LuckyBoss_2026"',
-        severity: 'low',
-        policy: 'Automated Keyword Watch',
-        source: 'Display Name Change',
-        confidence: '55% model flag',
-        sla: '21m left',
-        excerpt:
-          'Requested display nickname: "LuckyBoss_2026". Clean alphanumeric handle with no offensive or deceptive substrings.',
-      },
-
-      // Profile Moderation
       {
         id: 'PRF-7301',
+        tenant: 'BP',
+        contentType: 'profile',
         queueType: 'profile',
-        title: 'Profile bio advertising unverified cashout group',
-        severity: 'high',
-        policy: 'Off-Platform Financial Solicitation',
-        source: 'Account Profile Bio',
-        confidence: '88% model flag',
-        sla: '09m left',
-        excerpt:
-          'Bio text: “Guaranteed jackpot tips & instant load transfer! Click my pinned shortlink or message @fast_agents_ph for VIP room access.”',
+        title: 'Profile bio update',
+        excerpt: 'Casual streamer every Fri–Sun 8PM PHT. Team Manila Aces. Drop a hello in community chat!',
+        createdBy: 'player_marco88',
+        createdTime: '2026-12-22 11:20:00',
+        mediaCount: 0,
+        mediaUrls: [],
+        contentLevel: 1,
+        remarks: '',
       },
-      {
-        id: 'PRF-7302',
-        queueType: 'profile',
-        title: 'Profile bio listing streaming schedule and clan tag',
-        severity: 'low',
-        policy: 'External Handle Mention',
-        source: 'Account Profile Bio',
-        confidence: '59% model flag',
-        sla: '27m left',
-        excerpt:
-          'Bio text: “Casual streamer every Fri–Sun 8PM PHT. Team Manila Aces. Drop a hello in community chat!”',
-      },
-
-      // Game Review Moderation
       {
         id: 'GRV-8401',
-        queueType: 'game-review',
-        title: '1-star review containing targeted insults toward moderator',
-        severity: 'medium',
-        policy: 'Harassment & Civility',
-        source: 'Game Review Hub',
-        confidence: '82% model flag',
-        sla: '14m left',
-        excerpt:
-          '“Worst update ever. Whoever coded the matchmaking should be fired immediately — absolute garbage developers.”',
-      },
-      {
-        id: 'GRV-8402',
-        queueType: 'game-review',
-        title: '5-star review stuffed with external referral codes',
-        severity: 'medium',
-        policy: 'Spam / Referral Flooding',
-        source: 'Game Review Hub',
-        confidence: '84% model flag',
-        sla: '17m left',
-        excerpt:
-          '“Great game! Use my referral code WIN999888 on external site bonus-claim.example to get extra coins now!!”',
+        tenant: 'BP',
+        contentType: 'game_review',
+        queueType: 'game_review',
+        title: 'Pacman Color Game — Smooth mobile controls',
+        excerpt: 'Fast loading on older Android phones and clear round animations. Would love a dark-mode lobby toggle.',
+        createdBy: 'gp5pr5x4',
+        createdTime: '2026-12-22 18:54:33',
+        mediaCount: 0,
+        mediaUrls: [],
+        contentLevel: 2,
+        remarks: '',
       },
     ],
 
     taggingQueue: [
       {
         id: 'TAG-9101',
-        queueType: 'dynamic-video',
+        tenant: 'BP',
+        contentType: 'dynamic_video',
+        queueType: 'dynamic_video',
         rawTitle: 'Highlight Reel: 12 Games of Christmas Finals',
         title: 'Highlight Reel: 12 Games of Christmas Finals',
         format: 'Content Writer',
         creatorType: 'Content Writer',
         createdBy: 'video_studio_ph',
-        createdTime: '2026-12-20 14:15:00',
+        createdTime: '2026-12-22 14:15:00',
         mediaCount: 1,
         mediaUrls: [],
         postUrl: '',
         configurationId: '0',
         contentLevel: 2,
         auditor: 'michelle.t@',
-        auditTime: '2026-12-20 14:22:00',
-        remarks: 'Labelled - Moderator',
+        auditTime: '2026-12-22 14:22:00',
+        remarks: 'GR',
         excerpt:
           '{hashtag:12GamesOfChristmas_4899916394579519666} 60-second recap reel featuring top community winners and event highlights.',
         sourceTags: ['event_highlight'],
@@ -447,20 +427,22 @@
       },
       {
         id: 'TAG-9104',
-        queueType: 'dynamic-image',
+        tenant: 'BP',
+        contentType: 'dynamic_image',
+        queueType: 'dynamic_image',
         rawTitle: 'Paldo lahat — Weekend Community Screenshot',
         title: 'Paldo lahat — Weekend Community Screenshot',
         format: 'UGC',
         creatorType: 'UGC',
         createdBy: 'bingoplusywrw6c',
-        createdTime: '2026-12-20 22:08:49',
+        createdTime: '2026-12-22 22:08:49',
         mediaCount: 1,
         mediaUrls: [],
         postUrl: '',
         configurationId: '4035225266123994417',
         contentLevel: 3,
         auditor: 'johnk.p@',
-        auditTime: '2026-12-20 22:12:46',
+        auditTime: '2026-12-22 22:12:46',
         remarks: 'Labelled - Moderator',
         excerpt: 'Sana pumaldo! Sharing tonight’s leaderboard screenshot with the community squad.',
         sourceTags: ['share_link'],
@@ -470,20 +452,22 @@
       },
       {
         id: 'TAG-9106',
-        queueType: 'dynamic-text',
+        tenant: 'BP',
+        contentType: 'dynamic_text',
+        queueType: 'dynamic_text',
         rawTitle: 'Community Holiday Event Check-In',
         title: 'Community Holiday Event Check-In',
         format: 'UGC',
         creatorType: 'UGC',
         createdBy: 'community_user04',
-        createdTime: '2026-12-20 18:40:09',
+        createdTime: '2026-12-22 18:40:09',
         mediaCount: 0,
         mediaUrls: [],
         postUrl: '',
         configurationId: '0',
         contentLevel: 1,
         auditor: 'katrine.b@',
-        auditTime: '2026-12-20 18:45:00',
+        auditTime: '2026-12-22 18:45:00',
         remarks: 'Labelled - System',
         excerpt:
           '{hashtag:BetterCareEveryDay_6052837899186276625} Excited to join tonight’s community challenge with everyone!',
@@ -493,21 +477,73 @@
         isTagged: false,
       },
       {
+        id: 'TAG-9107',
+        tenant: 'BP',
+        contentType: 'comment_image',
+        queueType: 'comment_image',
+        rawTitle: 'Comment Image — Event Flex Photo',
+        title: 'Comment Image — Event Flex Photo',
+        format: 'UGC',
+        creatorType: 'UGC',
+        createdBy: 'lp3c2z04d',
+        createdTime: '2026-12-22 22:55:59',
+        mediaCount: 1,
+        mediaUrls: [],
+        postUrl: '',
+        configurationId: '0',
+        contentLevel: 1,
+        auditor: 'mark.b@',
+        auditTime: '',
+        remarks: '',
+        excerpt: 'Tuesday evening community celebration reply photo.',
+        sourceTags: [],
+        suggestedTags: ['Brand Safe', 'Community Event', 'User Discussion', 'Gaming'],
+        selectedTags: ['Brand Safe'],
+        isTagged: false,
+      },
+      {
+        id: 'TAG-9109',
+        tenant: 'BP',
+        contentType: 'comment_text',
+        queueType: 'comment_text',
+        rawTitle: 'Comment Reply — Community Welcome',
+        title: 'Comment Reply — Community Welcome',
+        format: 'UGC',
+        creatorType: 'UGC',
+        createdBy: 'lpdts6by',
+        createdTime: '2026-12-22 09:26:08',
+        mediaCount: 0,
+        mediaUrls: [],
+        postUrl: '',
+        configurationId: '0',
+        contentLevel: 1,
+        auditor: 'flerida.r@',
+        auditTime: '',
+        remarks: '',
+        excerpt: 'Sali sa mga events dito sa community ka-Buenas!',
+        sourceTags: [],
+        suggestedTags: ['Brand Safe', 'Community Event', 'User Discussion'],
+        selectedTags: ['Community Event'],
+        isTagged: false,
+      },
+      {
         id: 'TAG-9108',
+        tenant: 'BP',
+        contentType: 'avatar',
         queueType: 'avatar',
         rawTitle: 'Avatar Submission — Festive Mascot Icon',
         title: 'Avatar Submission — Festive Mascot Icon',
         format: 'UGC',
         creatorType: 'UGC',
         createdBy: 'player_celine22',
-        createdTime: '2026-12-20 16:12:04',
+        createdTime: '2026-12-22 16:12:04',
         mediaCount: 1,
         mediaUrls: [],
         postUrl: '',
         configurationId: '0',
         contentLevel: 1,
         auditor: 'alwin.b@',
-        auditTime: '2026-12-20 16:14:20',
+        auditTime: '2026-12-22 16:14:20',
         remarks: 'Labelled - System',
         excerpt: 'Custom illustrated avatar uploaded for seasonal profile badge theme.',
         sourceTags: [],
@@ -517,22 +553,24 @@
       },
       {
         id: 'TAG-9110',
+        tenant: 'BP',
+        contentType: 'nickname',
         queueType: 'nickname',
-        rawTitle: 'Nickname Tagging — "Mayari_Champ_PH"',
-        title: 'Nickname Tagging — "Mayari_Champ_PH"',
+        rawTitle: 'Mayari_Champ_PH',
+        title: 'Mayari_Champ_PH',
         format: 'UGC',
         creatorType: 'UGC',
         createdBy: 'bingoplus5f02hi',
-        createdTime: '2026-12-20 19:20:17',
+        createdTime: '2026-12-22 19:20:17',
         mediaCount: 0,
         mediaUrls: [],
         postUrl: '',
         configurationId: '0',
         contentLevel: 1,
         auditor: 'alwin.b@',
-        auditTime: '2026-12-20 19:20:47',
+        auditTime: '2026-12-22 19:20:47',
         remarks: 'Labelled - Moderator',
-        excerpt: 'User display handle referencing the Mayari seasonal event leaderboard.',
+        excerpt: 'Mayari_Champ_PH',
         sourceTags: [],
         suggestedTags: ['Brand Safe', 'Regional PH', 'Gaming', 'Event Reference'],
         selectedTags: ['Brand Safe', 'Regional PH'],
@@ -540,20 +578,22 @@
       },
       {
         id: 'TAG-9112',
+        tenant: 'BP',
+        contentType: 'profile',
         queueType: 'profile',
         rawTitle: 'Profile Bio — Creator Community Host',
         title: 'Profile Bio — Creator Community Host',
         format: 'Content Writer',
         creatorType: 'Content Writer',
         createdBy: 'host_marissa',
-        createdTime: '2026-12-20 11:05:33',
+        createdTime: '2026-12-22 11:05:33',
         mediaCount: 0,
         mediaUrls: [],
         postUrl: '',
         configurationId: '0',
         contentLevel: 2,
         auditor: 'jeann.h@',
-        auditTime: '2026-12-20 11:10:02',
+        auditTime: '2026-12-22 11:10:02',
         remarks: 'Labelled - Moderator',
         excerpt: 'Verified creator profile bio highlighting weekly livestream trivia nights and community Q&A sessions.',
         sourceTags: [],
@@ -563,20 +603,22 @@
       },
       {
         id: 'TAG-9114',
-        queueType: 'game-review',
+        tenant: 'BP',
+        contentType: 'game_review',
+        queueType: 'game_review',
         rawTitle: 'Review: Pacman Color Game — Smooth mobile controls',
         title: 'Review: Pacman Color Game — Smooth mobile controls',
         format: 'UGC',
         creatorType: 'UGC',
         createdBy: 'gp5pr5x4',
-        createdTime: '2026-12-20 18:54:33',
+        createdTime: '2026-12-22 18:54:33',
         mediaCount: 0,
         mediaUrls: [],
         postUrl: '',
         configurationId: '0',
         contentLevel: 2,
         auditor: 'katrine.b@',
-        auditTime: '2026-12-20 18:55:23',
+        auditTime: '2026-12-22 18:55:23',
         remarks: 'Labelled - Moderator',
         excerpt: 'Fast loading on older Android phones and clear round animations. Would love a dark-mode lobby toggle.',
         sourceTags: ['Pacman_Color_Game_Share'],
@@ -589,17 +631,17 @@
     qaAudits: [
       {
         id: 'QA-325',
-        queueType: 'dynamic-video',
+        queueType: 'dynamic_video',
         workflow: 'Moderation',
-        yourDecision: 'Approved (Safe)',
-        qaVerdict: 'Escalated — Borderline Promo',
+        yourDecision: 'Approved (No Violation)',
+        qaVerdict: 'Rejected — Betting Advertising',
         status: 'Calibration',
         acknowledged: false,
-        note: 'Video overlays containing third-party wallet handles must be escalated to Tier 2 even when spoken audio is benign.',
+        note: 'Video overlays containing third-party wallet handles must be rejected under betting advertising.',
       },
       {
         id: 'QA-324',
-        queueType: 'dynamic-video',
+        queueType: 'dynamic_video',
         workflow: 'Content Tagging',
         yourDecision: 'Gaming, Community Event, Brand Safe',
         qaVerdict: 'Exact Match',
@@ -609,49 +651,49 @@
       },
       {
         id: 'QA-323',
-        queueType: 'dynamic-image',
+        queueType: 'dynamic_image',
         workflow: 'Moderation',
-        yourDecision: 'Removed (PII Exposure)',
+        yourDecision: 'Rejected (contact details)',
         qaVerdict: 'Exact Match',
         status: 'Match',
         acknowledged: true,
         note: 'Properly flagged unredacted QR payment screenshot.',
       },
       {
-        id: 'QA-322',
-        queueType: 'dynamic-image',
-        workflow: 'Content Tagging',
-        yourDecision: 'share_link, Gaming',
+        id: 'QA-321',
+        queueType: 'comment_image',
+        workflow: 'Moderation',
+        yourDecision: 'Approved (No Violation)',
         qaVerdict: 'Exact Match',
         status: 'Match',
         acknowledged: true,
-        note: 'Correct multi-media content level and share tag.',
+        note: 'Safe community check-in image.',
+      },
+      {
+        id: 'QA-320',
+        queueType: 'comment_text',
+        workflow: 'Moderation',
+        yourDecision: 'Rejected (marketing advertising)',
+        qaVerdict: 'Exact Match',
+        status: 'Match',
+        acknowledged: true,
+        note: 'Accurately removed unsolicited affiliate link reply.',
       },
       {
         id: 'QA-319',
-        queueType: 'dynamic-text',
+        queueType: 'dynamic_text',
         workflow: 'Moderation',
         yourDecision: 'Approved (Safe)',
-        qaVerdict: 'Escalated — Borderline Claim',
+        qaVerdict: 'Rejected — low-quality meaningless',
         status: 'Calibration',
         acknowledged: false,
-        note: 'Borderline payout claim should be escalated to Policy Tier 2 when accompanied by an affiliate checkout link.',
-      },
-      {
-        id: 'QA-318',
-        queueType: 'dynamic-text',
-        workflow: 'Content Tagging',
-        yourDecision: 'Community Event, Brand Safe',
-        qaVerdict: 'Exact Match',
-        status: 'Match',
-        acknowledged: true,
-        note: 'Clean taxonomy coverage including hashtag mapping.',
+        note: 'Keyboard-smash posts with no coherent text should be marked low-quality meaningless.',
       },
       {
         id: 'QA-317',
         queueType: 'avatar',
         workflow: 'Moderation',
-        yourDecision: 'Removed (Staff Impersonation)',
+        yourDecision: 'Rejected (impersonation)',
         qaVerdict: 'Exact Match',
         status: 'Match',
         acknowledged: true,
@@ -661,11 +703,11 @@
         id: 'QA-316',
         queueType: 'nickname',
         workflow: 'Moderation',
-        yourDecision: 'Removed (Impersonation)',
+        yourDecision: 'Approved (No Violation)',
         qaVerdict: 'Exact Match',
         status: 'Match',
         acknowledged: true,
-        note: 'Handle contained reserved support prefix.',
+        note: 'Clean display handle verified.',
       },
       {
         id: 'QA-315',
@@ -675,34 +717,51 @@
         qaVerdict: 'Exact Match',
         status: 'Match',
         acknowledged: true,
-        note: 'Properly routed bio solicitation to Fraud & Risk.',
+        note: 'Properly routed bio solicitation to Risk.',
       },
       {
         id: 'QA-314',
-        queueType: 'game-review',
+        queueType: 'game_review',
         workflow: 'Moderation',
         yourDecision: 'Approved (Constructive Critique)',
-        qaVerdict: 'Calibration — Mild Profanity',
+        qaVerdict: 'Calibration — Negative Reviews',
         status: 'Calibration',
         acknowledged: false,
-        note: 'Game critiques are permitted, but reviews targeting individual staff members should be removed under Civility.',
-      },
-      {
-        id: 'QA-313',
-        queueType: 'game-review',
-        workflow: 'Content Tagging',
-        yourDecision: 'Positive Feedback, Feature Request',
-        qaVerdict: 'Exact Match',
-        status: 'Match',
-        acknowledged: true,
-        note: 'Well-tagged product feedback for game team triage.',
+        note: 'Reviews targeting individual staff members should be removed under personal attacks.',
       },
     ],
   };
 
   /* ========================================================================
-     Utilities
+     Dynamic Queue Registry & Utilities
      ======================================================================== */
+
+  function ensureQueueType(queueId) {
+    if (!queueId) return QUEUE_TYPES[0];
+    let existing = QUEUE_TYPES.find((q) => q.id === queueId);
+    if (!existing) {
+      const pretty = queueId
+        .split(/[_-]+/)
+        .filter(Boolean)
+        .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+        .join(' ');
+      existing = {
+        id: queueId,
+        name: `${pretty} Moderation`,
+        category: 'Uploaded Queue',
+        description: `Items automatically distributed for content_type "${queueId}".`,
+        slaTarget: '15m SLA',
+      };
+      QUEUE_TYPES.push(existing);
+      populateQueueSelects();
+    }
+    return existing;
+  }
+
+  function getQueueMeta(queueId) {
+    if (!queueId) return null;
+    return QUEUE_TYPES.find((q) => q.id === queueId) || ensureQueueType(queueId);
+  }
 
   function escapeHtml(str) {
     return String(str ?? '')
@@ -713,12 +772,8 @@
       .replace(/'/g, '&#039;');
   }
 
-  function getQueueMeta(queueId) {
-    return QUEUE_MAP[queueId] || null;
-  }
-
   function formatPostContent(rawText) {
-    const escaped = escapeHtml(rawText || '(No text content)');
+    const escaped = escapeHtml(rawText || '');
     return escaped
       .replace(/\{hashtag:([^_}\s]+)(?:_\d+)?\}/g, '<span class="content-hashtag">#$1</span>')
       .replace(
@@ -726,6 +781,19 @@
         '<a class="content-share-link" href="$1" target="_blank" rel="noopener noreferrer">Shared Link &#8599;</a>'
       )
       .replace(/\n/g, '<br />');
+  }
+
+  function formatElapsed(startMs) {
+    if (!startMs) return '00:00';
+    const sec = Math.max(0, Math.floor((Date.now() - startMs) / 1000));
+    const m = String(Math.floor(sec / 60)).padStart(2, '0');
+    const s = String(sec % 60).padStart(2, '0');
+    return `${m}:${s}`;
+  }
+
+  function formatSqlTimestamp(date = new Date()) {
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
   }
 
   function showToast(message) {
@@ -766,8 +834,145 @@
 
     ['mod-queue-switch', 'tag-queue-switch', 'qa-queue-switch'].forEach((id) => {
       const sel = document.getElementById(id);
-      if (sel) sel.innerHTML = optionsHtml;
+      if (sel) {
+        const prev = sel.value;
+        sel.innerHTML = optionsHtml;
+        if (prev && QUEUE_TYPES.some((q) => q.id === prev)) sel.value = prev;
+      }
     });
+
+    const uploadQueueSel = document.getElementById('upload-target-queue');
+    if (uploadQueueSel) {
+      const prev = uploadQueueSel.value || 'auto';
+      uploadQueueSel.innerHTML = `<option value="auto">Auto-distribute by content_type</option>${optionsHtml}`;
+      uploadQueueSel.value = prev;
+    }
+  }
+
+  /* ========================================================================
+     Shared Content-Type Visual Renderer (Media, Video, Avatar, Nickname, Text)
+     ======================================================================== */
+
+  function renderContentCanvas(item) {
+    const type = item.queueType || item.contentType;
+    const blocks = [];
+
+    if (type === 'nickname') {
+      const nick = item.excerpt || item.title || '(Empty nickname)';
+      blocks.push(`
+        <div>
+          <div class="meta-box-label" style="margin-bottom: 6px;">Submitted Nickname</div>
+          <div class="nickname-spotlight">
+            <div class="nickname-spotlight-value">${escapeHtml(nick)}</div>
+          </div>
+        </div>
+      `);
+      return blocks.join('');
+    }
+
+    if (type === 'avatar') {
+      const url = item.mediaUrls?.[0] || '';
+      if (url) {
+        blocks.push(`
+          <div>
+            <div class="meta-box-label" style="margin-bottom: 8px;">Avatar Preview (Circle Crop &amp; Full Frame)</div>
+            <div class="avatar-spotlight">
+              <img class="avatar-preview-circle" src="${escapeHtml(url)}" alt="Avatar circular preview" onerror="this.style.opacity='0.3'" />
+              <img class="avatar-preview-square" src="${escapeHtml(url)}" alt="Avatar square preview" onerror="this.style.opacity='0.3'" />
+              <div style="display: flex; flex-direction: column; gap: 6px; min-width: 0;">
+                <span style="font-size: 13px; font-weight: 600;">User Avatar Asset</span>
+                <a class="post-link-btn mono" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Open full image &#8599;</a>
+              </div>
+            </div>
+          </div>
+        `);
+      } else {
+        blocks.push(`
+          <div>
+            <div class="meta-box-label" style="margin-bottom: 6px;">Avatar Preview</div>
+            <div class="content-excerpt">Upload your dataset with <code>media_urls</code> to inspect live avatar images here.</div>
+          </div>
+        `);
+      }
+      if (item.excerpt) {
+        blocks.push(`
+          <div>
+            <div class="meta-box-label" style="margin-bottom: 6px;">Caption / Notes</div>
+            <div class="content-excerpt">${formatPostContent(item.excerpt)}</div>
+          </div>
+        `);
+      }
+      return blocks.join('');
+    }
+
+    if (item.rawTitle || (item.title && type !== 'comment_text' && type !== 'comment_image')) {
+      const displayHeading = item.rawTitle || item.title;
+      if (displayHeading && displayHeading !== item.excerpt) {
+        blocks.push(`
+          <div>
+            <div class="meta-box-label" style="margin-bottom: 4px;">Title</div>
+            <div style="font-size: 16px; font-weight: 700; color: var(--ink-primary);">${escapeHtml(displayHeading)}</div>
+          </div>
+        `);
+      }
+    }
+
+    if (item.excerpt) {
+      blocks.push(`
+        <div>
+          <div class="meta-box-label" style="margin-bottom: 6px;">Content</div>
+          <div class="content-excerpt">${formatPostContent(item.excerpt)}</div>
+        </div>
+      `);
+    } else if (!item.mediaUrls || item.mediaUrls.length === 0) {
+      blocks.push(`
+        <div>
+          <div class="meta-box-label" style="margin-bottom: 6px;">Content</div>
+          <div class="content-excerpt" style="color: var(--ink-muted);">(No text body provided)</div>
+        </div>
+      `);
+    }
+
+    if (item.mediaUrls && item.mediaUrls.length > 0) {
+      if (type === 'dynamic_video' || item.mediaUrls.some((u) => /\.(m3u8|mp4|mov|webm)(\?|$)/i.test(u))) {
+        const videoUrl = item.mediaUrls[0];
+        blocks.push(`
+          <div>
+            <div class="meta-box-label" style="margin-bottom: 8px;">Video Asset (${item.mediaCount || item.mediaUrls.length})</div>
+            <div class="video-preview-box">
+              <video controls preload="metadata" src="${escapeHtml(videoUrl)}"></video>
+              <div class="video-preview-foot">
+                <span class="mono" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 72%;">${escapeHtml(videoUrl)}</span>
+                <a class="post-link-btn" href="${escapeHtml(videoUrl)}" target="_blank" rel="noopener noreferrer">Open Video Stream &#8599;</a>
+              </div>
+            </div>
+          </div>
+        `);
+      } else {
+        blocks.push(`
+          <div>
+            <div class="meta-box-label" style="margin-bottom: 8px;">Attached Media (${item.mediaCount || item.mediaUrls.length})</div>
+            <div class="media-gallery-large">
+              ${item.mediaUrls
+                .map(
+                  (url, i) => `
+                <a class="media-card-large" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(url)}">
+                  <img src="${escapeHtml(url)}" alt="Media attachment ${i + 1}" loading="lazy" onerror="this.style.opacity='0.25'" />
+                  <div class="media-card-foot">
+                    <span class="mono">Image ${i + 1}</span>
+                    <span style="color: var(--accent-primary); font-weight: 600;">Open &#8599;</span>
+                  </div>
+                </a>
+              `
+                )
+                .join('')}
+            </div>
+          </div>
+        `);
+      }
+    }
+
+    return blocks.join('');
   }
 
   /* ========================================================================
@@ -1014,14 +1219,15 @@
       let badgeText = '';
       let badgeClass = '';
       let footMeta = q.slaTarget;
-      let ctaLabel = 'Enter Queue';
+      let ctaLabel = 'Start Queue';
 
       if (tabKind === 'moderation') {
         const items = state.moderationQueue.filter((i) => i.queueType === q.id);
-        const highCount = items.filter((i) => i.severity === 'high').length;
+        const done = state.moderatedResults.filter((r) => r.queueType === q.id).length;
         badgeText = `${items.length.toLocaleString()} pending`;
-        badgeClass = items.length === 0 ? 'is-empty' : highCount > 0 ? 'is-warning' : '';
-        footMeta = highCount > 0 ? `${highCount} high · ${q.slaTarget}` : q.slaTarget;
+        badgeClass = items.length === 0 ? 'is-empty' : '';
+        footMeta = done > 0 ? `${done.toLocaleString()} done · ${q.id}` : `type: ${q.id}`;
+        ctaLabel = 'Moderate';
       } else if (tabKind === 'content-tagging') {
         const allItems = state.taggingQueue.filter((i) => i.queueType === q.id);
         const untagged = allItems.filter((i) => !i.isTagged).length;
@@ -1029,6 +1235,7 @@
         badgeText = `${untagged.toLocaleString()} untagged`;
         badgeClass = untagged === 0 ? 'is-empty' : '';
         footMeta = `${tagged.toLocaleString()} / ${allItems.length.toLocaleString()} tagged`;
+        ctaLabel = 'Tag Queue';
       } else if (tabKind === 'quality-assurance') {
         const audits = state.qaAudits.filter((a) => a.queueType === q.id);
         const openNotes = audits.filter((a) => !a.acknowledged).length;
@@ -1060,29 +1267,42 @@
   }
 
   /* ========================================================================
-     Moderation Tab (Queue Lobby + Queue-Scoped Workspace)
+     Moderation Tab — 1-at-a-Time Workstation
      ======================================================================== */
 
   function selectModerationQueue(queueId) {
     state.selectedModQueue = queueId;
-    state.modFilter = 'all';
-    state.selectedModId = null;
-
-    document.querySelectorAll('#mod-filters .filter-chip').forEach((c) => {
-      c.classList.toggle('is-active', c.dataset.filter === 'all');
-    });
-
+    resetModDraft();
+    state.modTaskStartTime = Date.now();
     renderModeration();
     updateBreadcrumb();
   }
 
-  function getFilteredModeration() {
-    if (!state.selectedModQueue) return [];
-    return state.moderationQueue.filter((item) => {
-      if (item.queueType !== state.selectedModQueue) return false;
-      if (state.modFilter !== 'all' && item.severity !== state.modFilter) return false;
-      return true;
-    });
+  function resetModDraft() {
+    state.draftViolationTag = '';
+    state.draftRemarkCode = '';
+    state.draftRemarkNote = '';
+  }
+
+  function getActiveModerationItem() {
+    if (!state.selectedModQueue) return null;
+    return state.moderationQueue.find((item) => item.queueType === state.selectedModQueue) || null;
+  }
+
+  function renderModLobbyBanner() {
+    const banner = document.getElementById('mod-lobby-batch-banner');
+    if (!banner) return;
+    if (!state.uploadedModBatch) {
+      banner.hidden = true;
+      return;
+    }
+    banner.hidden = false;
+    const activeQueues = new Set(state.moderationQueue.map((i) => i.queueType)).size;
+    document.getElementById('mod-lobby-file-name').textContent = state.uploadedModBatch.fileName;
+    document.getElementById('mod-lobby-summary').textContent =
+      `${state.moderationQueue.length.toLocaleString()} pending across ${activeQueues} content_type queue${activeQueues === 1 ? '' : 's'}`;
+    document.getElementById('mod-lobby-progress').textContent =
+      `${state.moderatedResults.length.toLocaleString()} moderated`;
   }
 
   function renderModeration() {
@@ -1090,6 +1310,7 @@
     const workspaceEl = document.getElementById('mod-workspace');
     if (!selectorEl || !workspaceEl) return;
 
+    renderModLobbyBanner();
     renderQueueLobby('mod-queue-grid', 'moderation');
 
     if (!state.selectedModQueue) {
@@ -1107,157 +1328,255 @@
     const switchEl = document.getElementById('mod-queue-switch');
     if (switchEl) switchEl.value = state.selectedModQueue;
 
-    const listEl = document.getElementById('mod-queue-list');
+    const remainingInQueue = state.moderationQueue.filter((i) => i.queueType === state.selectedModQueue).length;
+    const completedInQueue = state.moderatedResults.filter((r) => r.queueType === state.selectedModQueue).length;
+
+    document.getElementById('mod-queue-counter').textContent = `${remainingInQueue.toLocaleString()} remaining`;
+    document.getElementById('mod-completed-counter').textContent = `${completedInQueue.toLocaleString()} completed`;
+
     const inspectorEl = document.getElementById('mod-inspector');
-    const counterEl = document.getElementById('mod-queue-counter');
-    if (!listEl || !inspectorEl) return;
+    if (!inspectorEl) return;
 
-    const items = getFilteredModeration();
-    const totalInQueue = state.moderationQueue.filter((i) => i.queueType === state.selectedModQueue).length;
-    if (counterEl) counterEl.textContent = `${totalInQueue.toLocaleString()} pending`;
-
-    if (!items.some((i) => i.id === state.selectedModId)) {
-      state.selectedModId = items[0]?.id || null;
-    }
-
-    if (items.length === 0) {
-      listEl.innerHTML = `
-        <div class="card empty-state">
-          <h3>Queue clear</h3>
-          <p>No pending items in ${escapeHtml(meta?.name || 'this queue')} for this filter.</p>
-        </div>
-      `;
+    const active = getActiveModerationItem();
+    if (!active) {
+      state.modTaskStartTime = null;
+      document.getElementById('mod-task-timer').textContent = '00:00';
       inspectorEl.innerHTML = `
         <div class="empty-state">
-          <h3>All caught up</h3>
-          <p>Switch to another queue above or upload new items to continue moderating.</p>
+          <h3>${escapeHtml(meta?.name || 'Queue')} is complete</h3>
+          <p>All pending items in this queue have been moderated. Switch to another queue, export your CSV, or upload a new dataset.</p>
+          <div style="margin-top: 16px; display: flex; justify-content: center; gap: 8px; flex-wrap: wrap;">
+            <button class="btn btn-secondary btn-sm" id="mod-empty-back-btn" type="button">&larr; Back to All Queues</button>
+            <button class="btn btn-primary btn-sm" id="mod-empty-export-btn" type="button">Export Moderated CSV</button>
+          </div>
         </div>
       `;
       return;
     }
 
-    const sevTone = { high: 'danger', medium: 'warning', low: 'neutral' };
+    if (!state.modTaskStartTime) state.modTaskStartTime = Date.now();
+    document.getElementById('mod-task-timer').textContent = formatElapsed(state.modTaskStartTime);
 
-    listEl.innerHTML = items
-      .map(
-        (item) => `
-        <button class="queue-item ${item.id === state.selectedModId ? 'is-selected' : ''}" data-mod-id="${escapeHtml(item.id)}" type="button">
-          <div class="queue-item-top">
-            <span class="queue-item-id">${escapeHtml(item.id)}</span>
-            <span class="pill pill-${sevTone[item.severity]}">${escapeHtml(item.severity.toUpperCase())}</span>
-          </div>
-          <div class="queue-item-title">${escapeHtml(item.title)}</div>
-          <div class="queue-item-meta">
-            <span>${escapeHtml(item.policy)}</span>
-            <span class="mono">${escapeHtml(item.sla)}</span>
-          </div>
-        </button>
-      `
-      )
-      .join('');
-
-    const active = items.find((i) => i.id === state.selectedModId);
-    if (!active) return;
-
-    const mediaHtml =
-      active.mediaUrls && active.mediaUrls.length > 0
-        ? `
-        <div>
-          <div class="meta-box-label" style="margin-bottom: 8px;">Attached Media (${active.mediaUrls.length})</div>
-          <div class="media-strip">
-            ${active.mediaUrls
-              .map(
-                (url, i) => `
-              <a class="media-thumb" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(url)}">
-                <img src="${escapeHtml(url)}" alt="Attachment ${i + 1}" loading="lazy" onerror="this.style.display='none'" />
-                <span class="media-thumb-caption">Media ${i + 1} &#8599;</span>
-              </a>
-            `
-              )
-              .join('')}
-          </div>
-        </div>
-      `
-        : '';
+    const tenantPill = active.tenant
+      ? `<span class="pill pill-neutral">Tenant: ${escapeHtml(active.tenant)}</span>`
+      : '';
 
     inspectorEl.innerHTML = `
       <div class="inspector-head">
         <div>
-          <span class="queue-item-id">${escapeHtml(active.id)} &middot; ${escapeHtml(active.source)}</span>
-          <h3 style="margin: 4px 0 0; font-size: 16px;">${escapeHtml(active.title)}</h3>
+          <span class="queue-item-id">ID: ${escapeHtml(active.id)}${active.createdTime ? ` &middot; ${escapeHtml(active.createdTime)}` : ''}</span>
+          <div style="margin-top: 4px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <span class="pill pill-info">${escapeHtml(active.contentType || active.queueType)}</span>
+            ${tenantPill}
+          </div>
         </div>
-        <span class="pill pill-${sevTone[active.severity]}">${escapeHtml(active.severity.toUpperCase())} SEVERITY</span>
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span class="mono" style="font-size: 12px; color: var(--ink-muted);">Next item pulls automatically</span>
+        </div>
       </div>
+
       <div class="inspector-body">
         <div class="meta-grid">
           <div class="meta-box">
-            <div class="meta-box-label">Policy Signal</div>
-            <div class="meta-box-val">${escapeHtml(active.policy)}</div>
+            <div class="meta-box-label">Created By</div>
+            <div class="meta-box-val mono">${escapeHtml(active.createdBy || '—')}</div>
           </div>
           <div class="meta-box">
-            <div class="meta-box-label">Classifier</div>
-            <div class="meta-box-val mono">${escapeHtml(active.confidence)}</div>
+            <div class="meta-box-label">Media Count</div>
+            <div class="meta-box-val mono">${active.mediaCount || 0}</div>
           </div>
           <div class="meta-box">
-            <div class="meta-box-label">SLA Timer</div>
-            <div class="meta-box-val mono">${escapeHtml(active.sla)}</div>
+            <div class="meta-box-label">Content Level</div>
+            <div class="meta-box-val mono">Level ${active.contentLevel ?? 0}</div>
           </div>
         </div>
-        <div>
-          <div class="meta-box-label" style="margin-bottom: 6px;">Flagged Content Excerpt</div>
-          <div class="content-excerpt">${formatPostContent(active.excerpt)}</div>
+
+        ${renderContentCanvas(active)}
+
+        <div class="decision-box">
+          <div>
+            <div class="meta-box-label" style="margin-bottom: 8px;">Violation Tag (Select when rejecting)</div>
+            <div class="tag-picker">
+              ${VIOLATION_TAGS.map((tag) => {
+                const isSelected = state.draftViolationTag === tag;
+                return `<button class="violation-chip ${isSelected ? 'is-selected' : ''}" data-select-violation="${escapeHtml(tag)}" type="button">${isSelected ? '✓ ' : ''}${escapeHtml(tag)}</button>`;
+              }).join('')}
+            </div>
+          </div>
+
+          <div>
+            <div class="meta-box-label" style="margin-bottom: 6px;">Audit Remark (Optional)</div>
+            <div class="remark-row">
+              ${REMARK_CODES.map((code) => {
+                const isSel = state.draftRemarkCode === code;
+                return `<button class="remark-chip ${isSel ? 'is-selected' : ''}" data-select-remark="${code}" type="button">${code}</button>`;
+              }).join('')}
+              <input id="mod-remark-input" class="text-input" type="text" placeholder="Optional moderator remark..." value="${escapeHtml(state.draftRemarkNote)}" style="min-width: 180px;" />
+            </div>
+          </div>
         </div>
-        ${mediaHtml}
       </div>
+
       <div class="inspector-actions">
-        <span style="font-size: 12px; color: var(--ink-muted);">Select an adjudication to log and advance</span>
+        <div class="shortcut-hints">
+          <span><span class="kbd">A</span> Approve</span>
+          <span><span class="kbd">R</span> Reject</span>
+          <span><span class="kbd">E</span> Escalate</span>
+          <span><span class="kbd">S</span> Skip</span>
+        </div>
         <div class="action-group">
-          <button class="btn btn-success btn-sm" data-mod-action="Approved" data-tone="success" type="button">Approve</button>
-          <button class="btn btn-warning btn-sm" data-mod-action="Escalated" data-tone="warning" type="button">Escalate</button>
-          <button class="btn btn-danger btn-sm" data-mod-action="Removed" data-tone="danger" type="button">Remove</button>
+          <button class="btn btn-secondary btn-sm" data-mod-skip="true" type="button">Skip</button>
+          <button class="btn btn-success btn-sm" data-mod-action="approve" type="button">Approve &amp; Next</button>
+          <button class="btn btn-warning btn-sm" data-mod-action="escalate" type="button">Escalate</button>
+          <button class="btn btn-danger btn-sm" data-mod-action="reject" type="button">Reject &amp; Next</button>
         </div>
       </div>
     `;
   }
 
-  function handleModerationDecision(actionLabel, tone) {
-    const idx = state.moderationQueue.findIndex((i) => i.id === state.selectedModId);
+  function handleModerationDecision(decision) {
+    const active = getActiveModerationItem();
+    if (!active) return;
+
+    const noteInput = document.getElementById('mod-remark-input');
+    if (noteInput) state.draftRemarkNote = noteInput.value.trim();
+
+    if (decision === 'reject' && !state.draftViolationTag) {
+      showToast('Select a violation tag before rejecting.');
+      return;
+    }
+
+    const idx = state.moderationQueue.findIndex((i) => i.id === active.id && i.queueType === active.queueType);
     if (idx === -1) return;
     const [resolved] = state.moderationQueue.splice(idx, 1);
 
-    const queueName = getQueueMeta(resolved.queueType)?.name.replace(/ Moderation$/, '') || 'Moderation';
+    const handleSec = state.modTaskStartTime
+      ? Math.max(1, Math.round((Date.now() - state.modTaskStartTime) / 1000))
+      : 1;
+
+    const selectedTag = decision === 'approve' ? 'no violation' : state.draftViolationTag || 'escalated review';
+    const remarkParts = [state.draftRemarkCode, state.draftRemarkNote].filter(Boolean);
+    const finalRemark = remarkParts.join(' — ');
+
+    state.moderatedResults.push({
+      ...resolved,
+      auditStatus: decision,
+      auditorSelectedTag: selectedTag,
+      auditRemark: finalRemark,
+      handlingTime: handleSec,
+      auditTime: formatSqlTimestamp(),
+      auditor: 'jordan.m@',
+    });
+
+    const queueName = getQueueMeta(resolved.queueType)?.name.replace(/ Moderation$/, '') || resolved.queueType;
+    const toneMap = { approve: 'success', reject: 'danger', escalate: 'warning' };
+    const labelMap = { approve: 'Approved', reject: 'Rejected', escalate: 'Escalated' };
+
     state.sessionModeratedDelta += 1;
     state.recentActivity.unshift({
       id: resolved.id,
-      summary: resolved.title,
+      summary: resolved.title || resolved.excerpt || resolved.id,
       workflow: queueName,
-      result: actionLabel,
-      resultTone: tone,
+      result: labelMap[decision],
+      resultTone: toneMap[decision],
       time: 'Just now',
     });
 
-    showToast(`${resolved.id} marked as ${actionLabel}`);
+    showToast(`${resolved.id} · ${labelMap[decision]} (${handleSec}s)`);
+
+    resetModDraft();
+    state.modTaskStartTime = Date.now();
     renderModeration();
     renderDashboard();
   }
 
+  function skipModerationItem() {
+    const active = getActiveModerationItem();
+    if (!active) return;
+    const queueItemsCount = state.moderationQueue.filter((i) => i.queueType === state.selectedModQueue).length;
+    if (queueItemsCount <= 1) {
+      showToast('This is the only remaining item in this queue.');
+      return;
+    }
+    const idx = state.moderationQueue.findIndex((i) => i.id === active.id && i.queueType === active.queueType);
+    if (idx === -1) return;
+    const [skipped] = state.moderationQueue.splice(idx, 1);
+    state.moderationQueue.push(skipped);
+    resetModDraft();
+    state.modTaskStartTime = Date.now();
+    showToast(`Skipped ${skipped.id} — loaded next task`);
+    renderModeration();
+  }
+
+  function exportModerationCsv() {
+    const scoped = state.selectedModQueue
+      ? state.moderatedResults.filter((r) => r.queueType === state.selectedModQueue)
+      : state.moderatedResults;
+
+    if (scoped.length === 0) {
+      showToast('Moderate at least 1 item in this queue before exporting.');
+      return;
+    }
+
+    const headers = [
+      'content_id',
+      'tenant',
+      'content_type',
+      'created_by',
+      'created_time',
+      'media_count',
+      'media_urls',
+      'title',
+      'content',
+      'auditor',
+      'audit_status',
+      'auditor_selected_tag',
+      'audit_remark',
+      'handling_time',
+      'audit_time',
+      'content_level',
+    ];
+
+    const rows = scoped.map((r) => ({
+      content_id: r.id,
+      tenant: r.tenant || '',
+      content_type: r.contentType || r.queueType,
+      created_by: r.createdBy || '',
+      created_time: r.createdTime || '',
+      media_count: r.mediaCount || 0,
+      media_urls: (r.mediaUrls || []).join(', '),
+      title: r.rawTitle || r.title || '',
+      content: r.excerpt || '',
+      auditor: r.auditor || 'jordan.m@',
+      audit_status: r.auditStatus,
+      auditor_selected_tag: r.auditorSelectedTag,
+      audit_remark: r.auditRemark || '',
+      handling_time: r.handlingTime,
+      audit_time: r.auditTime,
+      content_level: r.contentLevel ?? '',
+    }));
+
+    const csvText = window.VeritasImporter.toCsv(headers, rows);
+    const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const slug = state.selectedModQueue || 'all_queues';
+    a.href = url;
+    a.download = `veritas_moderation_${slug}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showToast(`Exported ${rows.length.toLocaleString()} moderated decisions to CSV`);
+  }
+
   /* ========================================================================
-     Content Tagging Tab (Queue Lobby + Searchable, Paginated Workspace)
+     Content Tagging Tab — 1-at-a-Time Workstation
      ======================================================================== */
 
   function selectTaggingQueue(queueId) {
     state.selectedTagQueue = queueId;
-    state.tagFilter = 'untagged';
-    state.tagSearch = '';
-    state.tagPage = 1;
-    state.selectedTagId = null;
-
-    const searchInput = document.getElementById('tag-search-input');
-    if (searchInput) searchInput.value = '';
-    document.querySelectorAll('#tag-filters .filter-chip').forEach((chip) => {
-      chip.classList.toggle('is-active', chip.dataset.filter === 'untagged');
-    });
-
+    state.tagTaskStartTime = Date.now();
     renderTagging();
     updateBreadcrumb();
   }
@@ -1267,27 +1586,15 @@
     return state.taggingQueue.filter((item) => item.queueType === state.selectedTagQueue);
   }
 
-  function getFilteredTagging() {
-    const q = state.tagSearch.trim().toLowerCase();
-    return getQueueTaggingItems().filter((item) => {
-      if (state.tagFilter === 'untagged' && item.isTagged) return false;
-      if (state.tagFilter === 'tagged' && !item.isTagged) return false;
-      if (state.tagFilter === 'UGC' && item.creatorType !== 'UGC') return false;
-      if (state.tagFilter === 'Content Writer' && item.creatorType !== 'Content Writer') return false;
-      if (state.tagFilter === 'has-media' && item.mediaCount <= 0) return false;
-
-      if (q) {
-        const hay = `${item.id} ${item.title} ${item.excerpt} ${item.createdBy} ${item.remarks} ${item.selectedTags.join(' ')}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
+  function getActiveTaggingItem() {
+    if (!state.selectedTagQueue) return null;
+    return state.taggingQueue.find((item) => item.queueType === state.selectedTagQueue && !item.isTagged) || null;
   }
 
   function renderDatasetBanner() {
     const banner = document.getElementById('upload-dataset-banner');
     if (!banner) return;
-    if (!state.uploadedDataset || !state.selectedTagQueue) {
+    if (!state.uploadedTagBatch || !state.selectedTagQueue) {
       banner.hidden = true;
       return;
     }
@@ -1295,13 +1602,12 @@
     const queueItems = getQueueTaggingItems();
     const total = queueItems.length;
     const tagged = queueItems.filter((i) => i.isTagged).length;
-    const ugcCount = queueItems.filter((i) => i.creatorType === 'UGC').length;
     const mediaItems = queueItems.filter((i) => i.mediaCount > 0).length;
 
     banner.hidden = false;
-    document.getElementById('dataset-file-name').textContent = state.uploadedDataset.fileName;
+    document.getElementById('dataset-file-name').textContent = state.uploadedTagBatch.fileName;
     document.getElementById('dataset-summary-text').textContent =
-      `${total.toLocaleString()} in queue · ${ugcCount.toLocaleString()} UGC · ${mediaItems.toLocaleString()} with media`;
+      `${total.toLocaleString()} in queue · ${mediaItems.toLocaleString()} with media`;
     document.getElementById('dataset-progress-label').textContent = `${tagged.toLocaleString()} / ${total.toLocaleString()} tagged`;
   }
 
@@ -1327,123 +1633,59 @@
     const switchEl = document.getElementById('tag-queue-switch');
     if (switchEl) switchEl.value = state.selectedTagQueue;
 
-    const listEl = document.getElementById('tag-queue-list');
-    const inspectorEl = document.getElementById('tag-inspector');
-    const paginationEl = document.getElementById('tag-pagination');
-    if (!listEl || !inspectorEl) return;
-
     renderDatasetBanner();
 
-    const filtered = getFilteredTagging();
-    const totalPages = Math.max(1, Math.ceil(filtered.length / TAG_PAGE_SIZE));
-    if (state.tagPage > totalPages) state.tagPage = totalPages;
-    if (state.tagPage < 1) state.tagPage = 1;
+    const queueItems = getQueueTaggingItems();
+    const taggedCount = queueItems.filter((i) => i.isTagged).length;
+    const remainingCount = queueItems.length - taggedCount;
 
-    const startIdx = (state.tagPage - 1) * TAG_PAGE_SIZE;
-    const pageItems = filtered.slice(startIdx, startIdx + TAG_PAGE_SIZE);
+    document.getElementById('tag-remaining-counter').textContent = `${remainingCount.toLocaleString()} remaining`;
+    document.getElementById('tag-completed-counter').textContent = `${taggedCount.toLocaleString()} tagged`;
 
-    if (!filtered.some((i) => i.id === state.selectedTagId)) {
-      state.selectedTagId = pageItems[0]?.id || null;
-    }
+    const inspectorEl = document.getElementById('tag-inspector');
+    if (!inspectorEl) return;
 
-    if (paginationEl) {
-      if (filtered.length > TAG_PAGE_SIZE) {
-        paginationEl.hidden = false;
-        const endNum = Math.min(filtered.length, startIdx + TAG_PAGE_SIZE);
-        document.getElementById('tag-page-info').textContent =
-          `${(startIdx + 1).toLocaleString()}–${endNum.toLocaleString()} of ${filtered.length.toLocaleString()}`;
-        document.getElementById('tag-prev-page').disabled = state.tagPage <= 1;
-        document.getElementById('tag-next-page').disabled = state.tagPage >= totalPages;
-      } else {
-        paginationEl.hidden = true;
-      }
-    }
-
-    if (filtered.length === 0) {
-      listEl.innerHTML = `
-        <div class="card empty-state">
-          <h3>No matching items</h3>
-          <p>No items match this filter in ${escapeHtml(meta?.name || 'this queue')}.</p>
-        </div>
-      `;
+    const active = getActiveTaggingItem();
+    if (!active) {
+      state.tagTaskStartTime = null;
+      document.getElementById('tag-task-timer').textContent = '00:00';
       inspectorEl.innerHTML = `
         <div class="empty-state">
-          <h3>Nothing selected</h3>
-          <p>Switch filters, select another queue, or upload an .xlsx / .csv batch.</p>
+          <h3>All items tagged in ${escapeHtml(meta?.name || 'this queue')}</h3>
+          <p>Switch to another queue, export your tagged CSV, or upload a new batch.</p>
+          <div style="margin-top: 16px; display: flex; justify-content: center; gap: 8px; flex-wrap: wrap;">
+            <button class="btn btn-secondary btn-sm" id="tag-empty-back-btn" type="button">&larr; Back to All Queues</button>
+            <button class="btn btn-primary btn-sm" id="tag-empty-export-btn" type="button">Export Tagged CSV</button>
+          </div>
         </div>
       `;
       return;
     }
 
-    listEl.innerHTML = pageItems
-      .map((item) => {
-        const badgeClass = item.isTagged
-          ? 'pill-success'
-          : item.creatorType === 'Content Writer'
-            ? 'pill-info'
-            : 'pill-neutral';
-        const badgeText = item.isTagged ? 'Tagged' : item.creatorType;
-        const mediaText = item.mediaCount > 0 ? ` · ${item.mediaCount} media` : '';
-        const tagLabel = item.selectedTags.length === 1 ? 'tag' : 'tags';
-        return `
-        <button class="queue-item ${item.id === state.selectedTagId ? 'is-selected' : ''}" data-tag-id="${escapeHtml(item.id)}" type="button">
-          <div class="queue-item-top">
-            <span class="queue-item-id">${escapeHtml(item.id)}</span>
-            <span class="pill ${badgeClass}">${escapeHtml(badgeText)}</span>
-          </div>
-          <div class="queue-item-title">${escapeHtml(item.title)}</div>
-          <div class="queue-item-meta">
-            <span>${item.selectedTags.length} ${tagLabel} · L${item.contentLevel}${mediaText}</span>
-            <span class="mono">${escapeHtml(item.createdBy)}</span>
-          </div>
-        </button>
-      `;
-      })
-      .join('');
-
-    const active = filtered.find((i) => i.id === state.selectedTagId) || pageItems[0];
-    if (!active) return;
+    if (!state.tagTaskStartTime) state.tagTaskStartTime = Date.now();
+    document.getElementById('tag-task-timer').textContent = formatElapsed(state.tagTaskStartTime);
 
     const allTags = Array.from(new Set([...active.suggestedTags, ...active.selectedTags]));
-
-    const mediaHtml =
-      active.mediaUrls.length > 0
-        ? `
-        <div>
-          <div class="meta-box-label" style="margin-bottom: 8px;">Attached Media (${active.mediaCount})</div>
-          <div class="media-strip">
-            ${active.mediaUrls
-              .map(
-                (url, i) => `
-              <a class="media-thumb" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(url)}">
-                <img src="${escapeHtml(url)}" alt="Attachment ${i + 1}" loading="lazy" onerror="this.style.display='none'" />
-                <span class="media-thumb-caption">Media ${i + 1} &#8599;</span>
-              </a>
-            `
-              )
-              .join('')}
-          </div>
-        </div>
-      `
-        : '';
-
     const postLinkHtml = active.postUrl
       ? `<a class="post-link-btn" href="${escapeHtml(active.postUrl)}" target="_blank" rel="noopener noreferrer">Open Original Post &#8599;</a>`
       : '';
-
     const activeTagWord = active.selectedTags.length === 1 ? 'Tag' : 'Tags';
 
     inspectorEl.innerHTML = `
       <div class="inspector-head">
         <div>
-          <span class="queue-item-id">${escapeHtml(active.id)} &middot; ${escapeHtml(active.creatorType)}${active.createdTime ? ` &middot; ${escapeHtml(active.createdTime)}` : ''}</span>
-          <h3 style="margin: 4px 0 0; font-size: 16px;">${escapeHtml(active.title)}</h3>
+          <span class="queue-item-id">ID: ${escapeHtml(active.id)}${active.createdTime ? ` &middot; ${escapeHtml(active.createdTime)}` : ''}</span>
+          <div style="margin-top: 4px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <span class="pill pill-info">${escapeHtml(active.contentType || active.queueType)}</span>
+            <span class="pill pill-neutral">${escapeHtml(active.creatorType)}</span>
+          </div>
         </div>
         <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
           ${postLinkHtml}
-          <span class="pill ${active.isTagged ? 'pill-success' : 'pill-info'}">${active.isTagged ? 'Tagged' : `${active.selectedTags.length} ${activeTagWord} Active`}</span>
+          <span class="pill pill-info">${active.selectedTags.length} ${activeTagWord} Active</span>
         </div>
       </div>
+
       <div class="inspector-body">
         <div class="meta-grid">
           <div class="meta-box">
@@ -1460,12 +1702,7 @@
           </div>
         </div>
 
-        <div>
-          <div class="meta-box-label" style="margin-bottom: 6px;">Post Content</div>
-          <div class="content-excerpt">${formatPostContent(active.excerpt)}</div>
-        </div>
-
-        ${mediaHtml}
+        ${renderContentCanvas(active)}
 
         <div>
           <div class="meta-box-label" style="margin-bottom: 8px;">Content Level</div>
@@ -1499,15 +1736,19 @@
           </div>
         </div>
       </div>
+
       <div class="inspector-actions">
-        <span style="font-size: 12px; color: var(--ink-muted);">Minimum 1 taxonomy label required to save</span>
-        <button id="submit-tags-btn" class="btn btn-primary btn-sm" type="button">${active.isTagged ? 'Update Tags' : 'Save Tags & Next'}</button>
+        <span style="font-size: 12px; color: var(--ink-muted);">Minimum 1 taxonomy label required to save &amp; advance</span>
+        <div class="action-group">
+          <button id="skip-tag-btn" class="btn btn-secondary btn-sm" type="button">Skip</button>
+          <button id="submit-tags-btn" class="btn btn-primary btn-sm" type="button">Save Tags &amp; Next</button>
+        </div>
       </div>
     `;
   }
 
   function toggleTagOnActiveItem(tagName) {
-    const active = state.taggingQueue.find((i) => i.id === state.selectedTagId);
+    const active = getActiveTaggingItem();
     if (!active) return;
     if (active.selectedTags.includes(tagName)) {
       active.selectedTags = active.selectedTags.filter((t) => t !== tagName);
@@ -1518,7 +1759,7 @@
   }
 
   function setLevelOnActiveItem(level) {
-    const active = state.taggingQueue.find((i) => i.id === state.selectedTagId);
+    const active = getActiveTaggingItem();
     if (!active) return;
     active.contentLevel = level;
     renderTagging();
@@ -1526,51 +1767,56 @@
 
   function addCustomTag() {
     const input = document.getElementById('custom-tag-input');
-    const active = state.taggingQueue.find((i) => i.id === state.selectedTagId);
+    const active = getActiveTaggingItem();
     if (!input || !active) return;
     const val = input.value.trim();
     if (!val) return;
-    if (!active.selectedTags.includes(val)) {
-      active.selectedTags.push(val);
+    if (!active.selectedTags.includes(val)) active.selectedTags.push(val);
+    if (!active.suggestedTags.includes(val)) active.suggestedTags.push(val);
+    renderTagging();
+  }
+
+  function skipTaggingItem() {
+    const active = getActiveTaggingItem();
+    if (!active) return;
+    const untaggedInQueue = state.taggingQueue.filter((i) => i.queueType === state.selectedTagQueue && !i.isTagged).length;
+    if (untaggedInQueue <= 1) {
+      showToast('This is the only remaining untagged item in this queue.');
+      return;
     }
-    if (!active.suggestedTags.includes(val)) {
-      active.suggestedTags.push(val);
-    }
+    const idx = state.taggingQueue.indexOf(active);
+    if (idx === -1) return;
+    const [skipped] = state.taggingQueue.splice(idx, 1);
+    state.taggingQueue.push(skipped);
+    state.tagTaskStartTime = Date.now();
+    showToast(`Skipped ${skipped.id} — loaded next item`);
     renderTagging();
   }
 
   function submitActiveTaggingItem() {
-    const item = state.taggingQueue.find((i) => i.id === state.selectedTagId);
+    const item = getActiveTaggingItem();
     if (!item) return;
     if (item.selectedTags.length === 0) {
       showToast('Select at least one tag before saving.');
       return;
     }
 
-    const wasAlreadyTagged = item.isTagged;
     item.isTagged = true;
     item.remarks = 'Tagged - Analyst';
 
-    if (!wasAlreadyTagged) {
-      const queueName = getQueueMeta(item.queueType)?.name.replace(/ Moderation$/, '') || 'Tagging';
-      state.sessionTaggedDelta += 1;
-      state.recentActivity.unshift({
-        id: item.id,
-        summary: item.title,
-        workflow: queueName,
-        result: `${item.selectedTags.length} tags · L${item.contentLevel}`,
-        resultTone: 'info',
-        time: 'Just now',
-      });
-    }
+    const queueName = getQueueMeta(item.queueType)?.name.replace(/ Moderation$/, '') || 'Tagging';
+    state.sessionTaggedDelta += 1;
+    state.recentActivity.unshift({
+      id: item.id,
+      summary: item.title || item.excerpt || item.id,
+      workflow: queueName,
+      result: `${item.selectedTags.length} ${item.selectedTags.length === 1 ? 'tag' : 'tags'} · L${item.contentLevel}`,
+      resultTone: 'info',
+      time: 'Just now',
+    });
 
-    showToast(`Saved ${item.selectedTags.length} tags for ${item.id}`);
-
-    const nextFiltered = getFilteredTagging();
-    if (nextFiltered.length > 0 && !nextFiltered.some((i) => i.id === state.selectedTagId)) {
-      state.selectedTagId = nextFiltered[0].id;
-    }
-
+    showToast(`Saved ${item.selectedTags.length} ${item.selectedTags.length === 1 ? 'tag' : 'tags'} for ${item.id}`);
+    state.tagTaskStartTime = Date.now();
     renderTagging();
     renderDashboard();
   }
@@ -1583,12 +1829,12 @@
     }
 
     const headers = [
-      'id',
-      'queue_type',
+      'content_id',
+      'content_type',
       'title',
       'content',
       'media_count',
-      'media_url',
+      'media_urls',
       'post_url',
       'tags',
       'configuration_id',
@@ -1596,19 +1842,19 @@
       'created_by',
       'creator_type',
       'created_time',
-      'content_level_auditor',
-      'content_level_audit_time',
+      'auditor',
+      'audit_time',
       'remarks',
       'tagging_status',
     ];
 
     const rows = itemsToExport.map((item) => ({
-      id: item.id,
-      queue_type: getQueueMeta(item.queueType)?.name || item.queueType,
+      content_id: item.id,
+      content_type: item.contentType || item.queueType,
       title: item.rawTitle || '',
       content: item.excerpt,
       media_count: item.mediaCount,
-      media_url: item.mediaUrls.length > 0 ? item.mediaUrls.join(', ') : 'NULL',
+      media_urls: item.mediaUrls.length > 0 ? item.mediaUrls.join(', ') : '',
       post_url: item.postUrl || '',
       tags: item.selectedTags.join(', '),
       configuration_id: item.configurationId || '0',
@@ -1616,8 +1862,8 @@
       created_by: item.createdBy || '',
       creator_type: item.creatorType || '',
       created_time: item.createdTime || '',
-      content_level_auditor: item.auditor || '',
-      content_level_audit_time: item.auditTime || '',
+      auditor: item.auditor || '',
+      audit_time: item.auditTime || '',
       remarks: item.remarks || '',
       tagging_status: item.isTagged ? 'Tagged' : 'Pending',
     }));
@@ -1627,11 +1873,8 @@
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     const queueSlug = state.selectedTagQueue || 'all_queues';
-    const baseName = state.uploadedDataset
-      ? state.uploadedDataset.fileName.replace(/\.(xlsx|csv)$/i, '')
-      : `veritas_${queueSlug}`;
     a.href = url;
-    a.download = `${baseName}_tagged.csv`;
+    a.download = `veritas_tagging_${queueSlug}.csv`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -1640,7 +1883,7 @@
   }
 
   /* ========================================================================
-     Upload Modal Workflow (Supports Target Workflow + Target Queue)
+     Upload Modal Workflow — Auto-Distributes by content_type
      ======================================================================== */
 
   function openUploadModal(presetWorkflow = null, presetQueue = null) {
@@ -1652,12 +1895,9 @@
     const qEl = document.getElementById('upload-target-queue');
 
     const defaultWf =
-      presetWorkflow || (state.activeTab === 'moderation' ? 'moderation' : 'content-tagging');
+      presetWorkflow || (state.activeTab === 'content-tagging' ? 'content-tagging' : 'moderation');
     if (wfEl) wfEl.value = defaultWf;
-
-    const activeQueueForTab =
-      defaultWf === 'moderation' ? state.selectedModQueue : state.selectedTagQueue;
-    if (qEl) qEl.value = presetQueue || activeQueueForTab || 'auto';
+    if (qEl) qEl.value = presetQueue || 'auto';
 
     modal.hidden = false;
   }
@@ -1701,6 +1941,12 @@
         throw new Error('The uploaded file contains no data rows.');
       }
 
+      // Auto-select matching workflow based on file columns when uploading from Dashboard
+      const wfEl = document.getElementById('upload-target-workflow');
+      if (wfEl && state.activeTab === 'dashboard') {
+        wfEl.value = result.detectedSchema === 'moderation' ? 'moderation' : 'content-tagging';
+      }
+
       state.pendingUpload = { ...result, file };
       renderUploadPreview();
       prevEl.hidden = false;
@@ -1714,56 +1960,64 @@
 
   function renderUploadPreview() {
     if (!state.pendingUpload) return;
-    const { fileName, headers, items } = state.pendingUpload;
+    const { fileName, items } = state.pendingUpload;
     const targetQueue = document.getElementById('upload-target-queue')?.value || 'auto';
 
-    const effectiveItems = items.map((item) => ({
-      ...item,
-      queueType:
+    const effectiveItems = items.map((item) => {
+      const resolvedQueue =
         targetQueue !== 'auto'
           ? targetQueue
           : window.VeritasImporter.inferQueueType(
-              item.raw?.queue_type || item.raw?.queue || item.raw?.moderation_queue || '',
+              item.raw?.content_type || item.raw?.queue_type || item.raw?.queue || '',
               item.mediaUrls,
               item.mediaCount
-            ),
-    }));
+            );
+      ensureQueueType(resolvedQueue);
+      return {
+        ...item,
+        queueType: resolvedQueue,
+        contentType: item.raw?.content_type || resolvedQueue,
+      };
+    });
     state.pendingUpload.items = effectiveItems;
 
     const queueCounts = {};
     effectiveItems.forEach((i) => {
       queueCounts[i.queueType] = (queueCounts[i.queueType] || 0) + 1;
     });
-    const queueSummary = Object.entries(queueCounts)
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 3)
-      .map(([qId, cnt]) => `${getQueueMeta(qId)?.name.replace(/ Moderation$/, '') || qId}: ${cnt.toLocaleString()}`)
-      .join(' · ');
+    const sortedDist = Object.entries(queueCounts).sort((a, b) => b[1] - a[1]);
 
     document.getElementById('preview-file-name').textContent = fileName;
     document.getElementById('preview-row-badge').textContent = `${effectiveItems.length.toLocaleString()} rows`;
-    document.getElementById('preview-file-stats').textContent = queueSummary;
+    document.getElementById('preview-file-stats').textContent =
+      `Will distribute across ${sortedDist.length} ${sortedDist.length === 1 ? 'queue' : 'queues'}`;
 
-    const colsEl = document.getElementById('preview-columns');
-    colsEl.innerHTML = headers
-      .slice(0, 16)
-      .map((h) => `<span class="preview-col-pill">${escapeHtml(h)}</span>`)
-      .join('');
+    const distEl = document.getElementById('preview-distribution');
+    if (distEl) {
+      distEl.innerHTML = sortedDist
+        .map(([qId, cnt]) => {
+          const label = getQueueMeta(qId)?.name.replace(/ Moderation$/, '') || qId;
+          return `<span class="dist-chip"><span>${escapeHtml(label)}</span><span class="dist-chip-count">${cnt.toLocaleString()}</span></span>`;
+        })
+        .join('');
+    }
   }
 
-  function toModerationItem(tagItem) {
-    const sev = tagItem.contentLevel >= 4 ? 'high' : tagItem.contentLevel >= 2 ? 'medium' : 'low';
+  function toModerationItem(item) {
     return {
-      id: tagItem.id,
-      queueType: tagItem.queueType,
-      title: tagItem.title,
-      severity: sev,
-      policy: tagItem.remarks || 'Uploaded Queue Review',
-      source: `${tagItem.creatorType} · ${tagItem.createdBy}`,
-      confidence: `Level ${tagItem.contentLevel}`,
-      sla: getQueueMeta(tagItem.queueType)?.slaTarget || '15m SLA',
-      excerpt: tagItem.excerpt,
-      mediaUrls: tagItem.mediaUrls || [],
+      id: item.id,
+      tenant: item.tenant || '',
+      contentType: item.contentType || item.queueType,
+      queueType: item.queueType,
+      rawTitle: item.rawTitle || '',
+      title: item.title,
+      excerpt: item.excerpt,
+      createdBy: item.createdBy || 'unknown',
+      createdTime: item.createdTime || '',
+      mediaCount: item.mediaCount || 0,
+      mediaUrls: item.mediaUrls || [],
+      contentLevel: item.contentLevel ?? 0,
+      remarks: item.remarks || '',
     };
   }
 
@@ -1771,63 +2025,70 @@
     if (!state.pendingUpload) return;
     const modeInput = document.querySelector('input[name="import-mode"]:checked');
     const mode = modeInput ? modeInput.value : 'replace';
-    const workflow = document.getElementById('upload-target-workflow')?.value || 'content-tagging';
+    const workflow = document.getElementById('upload-target-workflow')?.value || 'moderation';
     const targetQueue = document.getElementById('upload-target-queue')?.value || 'auto';
-    const { fileName, headers, items } = state.pendingUpload;
+    const { fileName, items } = state.pendingUpload;
 
-    // Pick dominant queue to open after import
-    const counts = {};
-    items.forEach((i) => {
-      counts[i.queueType] = (counts[i.queueType] || 0) + 1;
-    });
-    const primaryQueue =
-      targetQueue !== 'auto'
-        ? targetQueue
-        : Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0] || 'dynamic-text';
+    items.forEach((i) => ensureQueueType(i.queueType));
 
-    if (workflow === 'moderation') {
+    const affectedQueues = new Set(items.map((i) => i.queueType));
+
+    if (workflow === 'moderation' || workflow === 'both') {
       const modItems = items.map(toModerationItem);
       if (mode === 'replace') {
-        const affectedQueues = new Set(modItems.map((i) => i.queueType));
         state.moderationQueue = [
           ...modItems,
           ...state.moderationQueue.filter((i) => !affectedQueues.has(i.queueType)),
         ];
       } else {
-        const existingIds = new Set(state.moderationQueue.map((i) => i.id));
-        const fresh = modItems.filter((i) => !existingIds.has(i.id));
+        const existingIds = new Set(state.moderationQueue.map((i) => `${i.queueType}:${i.id}`));
+        const fresh = modItems.filter((i) => !existingIds.has(`${i.queueType}:${i.id}`));
         state.moderationQueue = [...fresh, ...state.moderationQueue];
       }
-      closeUploadModal();
-      switchTab('moderation');
-      selectModerationQueue(primaryQueue);
-      renderDashboard();
-      showToast(`Imported ${items.length.toLocaleString()} items into Moderation`);
-    } else {
+      state.uploadedModBatch = { fileName, totalRows: items.length };
+    }
+
+    if (workflow === 'content-tagging' || workflow === 'both') {
+      const tagCopies = items.map((i) => ({ ...i, selectedTags: [...i.selectedTags], suggestedTags: [...i.suggestedTags] }));
       if (mode === 'replace') {
-        const affectedQueues = new Set(items.map((i) => i.queueType));
         state.taggingQueue = [
-          ...items,
+          ...tagCopies,
           ...state.taggingQueue.filter((i) => !affectedQueues.has(i.queueType)),
         ];
       } else {
-        const existingIds = new Set(state.taggingQueue.map((i) => i.id));
-        const fresh = items.filter((i) => !existingIds.has(i.id));
+        const existingIds = new Set(state.taggingQueue.map((i) => `${i.queueType}:${i.id}`));
+        const fresh = tagCopies.filter((i) => !existingIds.has(`${i.queueType}:${i.id}`));
         state.taggingQueue = [...fresh, ...state.taggingQueue];
       }
-
-      state.uploadedDataset = {
-        fileName,
-        totalRows: state.taggingQueue.length,
-        headers,
-      };
-
-      closeUploadModal();
-      switchTab('content-tagging');
-      selectTaggingQueue(primaryQueue);
-      renderDashboard();
-      showToast(`Imported ${items.length.toLocaleString()} items from ${fileName}`);
+      state.uploadedTagBatch = { fileName, totalRows: items.length };
     }
+
+    closeUploadModal();
+
+    const destTab = workflow === 'content-tagging' ? 'content-tagging' : 'moderation';
+    switchTab(destTab);
+
+    // If explicitly targeted a single queue, open it; otherwise show the Queue Lobby with distributed counts!
+    if (targetQueue !== 'auto') {
+      if (destTab === 'moderation') selectModerationQueue(targetQueue);
+      else selectTaggingQueue(targetQueue);
+    } else {
+      if (destTab === 'moderation') {
+        state.selectedModQueue = null;
+        renderModeration();
+      } else {
+        state.selectedTagQueue = null;
+        renderTagging();
+      }
+      updateBreadcrumb();
+    }
+
+    renderModeration();
+    renderTagging();
+    renderDashboard();
+    showToast(
+      `Distributed ${items.length.toLocaleString()} tasks across ${affectedQueues.size} ${affectedQueues.size === 1 ? 'queue' : 'queues'}`
+    );
   }
 
   /* ========================================================================
@@ -1871,7 +2132,7 @@
 
     document.getElementById('qa-kpi-agreement').textContent = agreement;
     document.getElementById('qa-kpi-agreement-foot').textContent =
-      total > 0 ? `${matches} of ${total} audited samples matched` : 'No samples audited yet';
+      total > 0 ? `${matches} of ${total} audited ${total === 1 ? 'sample' : 'samples'} matched` : 'No samples audited yet';
     document.getElementById('qa-kpi-total').textContent = String(total);
     document.getElementById('qa-kpi-matches').textContent = String(matches);
 
@@ -1934,6 +2195,23 @@
   }
 
   /* ========================================================================
+     Live Handle-Time Ticker & Keyboard Shortcuts
+     ======================================================================== */
+
+  function startTaskTimers() {
+    setInterval(() => {
+      if (state.activeTab === 'moderation' && state.selectedModQueue && state.modTaskStartTime) {
+        const el = document.getElementById('mod-task-timer');
+        if (el) el.textContent = formatElapsed(state.modTaskStartTime);
+      }
+      if (state.activeTab === 'content-tagging' && state.selectedTagQueue && state.tagTaskStartTime) {
+        const el = document.getElementById('tag-task-timer');
+        if (el) el.textContent = formatElapsed(state.tagTaskStartTime);
+      }
+    }, 1000);
+  }
+
+  /* ========================================================================
      Event Binding & Initialization
      ======================================================================== */
 
@@ -1943,7 +2221,7 @@
       btn.addEventListener('click', () => switchTab(btn.dataset.tab));
     });
 
-    // Queue lobby card clicks (delegated for all 3 tabs)
+    // Queue lobby card clicks
     document.addEventListener('click', (e) => {
       const card = e.target.closest('[data-select-queue]');
       if (!card) return;
@@ -1985,17 +2263,29 @@
     // Mobile drawer
     document.getElementById('menu-toggle-btn')?.addEventListener('click', () => {
       const sidebar = document.getElementById('app-sidebar');
-      if (sidebar?.classList.contains('is-open')) {
-        closeMobileSidebar();
-      } else {
-        openMobileSidebar();
-      }
+      if (sidebar?.classList.contains('is-open')) closeMobileSidebar();
+      else openMobileSidebar();
     });
     document.getElementById('sidebar-backdrop')?.addEventListener('click', closeMobileSidebar);
+
+    // Keyboard shortcuts (Escape + single-task Moderation hotkeys)
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         closeMobileSidebar();
         closeUploadModal();
+        return;
+      }
+
+      const tagName = document.activeElement?.tagName;
+      if (tagName === 'INPUT' || tagName === 'TEXTAREA' || tagName === 'SELECT') return;
+      if (!document.getElementById('upload-modal')?.hidden) return;
+
+      if (state.activeTab === 'moderation' && state.selectedModQueue && getActiveModerationItem()) {
+        const k = e.key.toLowerCase();
+        if (k === 'a') handleModerationDecision('approve');
+        else if (k === 'r') handleModerationDecision('reject');
+        else if (k === 'e') handleModerationDecision('escalate');
+        else if (k === 's') skipModerationItem();
       }
     });
 
@@ -2011,9 +2301,7 @@
     });
 
     // Quick jumps & hero actions
-    document.getElementById('quick-review-btn')?.addEventListener('click', () => {
-      switchTab('moderation');
-    });
+    document.getElementById('quick-review-btn')?.addEventListener('click', () => switchTab('moderation'));
     document.getElementById('hero-open-moderation')?.addEventListener('click', () => switchTab('moderation'));
     document.getElementById('hero-open-tagging')?.addEventListener('click', () => switchTab('content-tagging'));
 
@@ -2021,21 +2309,19 @@
       btn.addEventListener('click', () => switchTab(btn.dataset.jump));
     });
 
-    // Upload modal triggers & interactions
+    // Upload & Export triggers
     document.getElementById('topbar-upload-btn')?.addEventListener('click', () => openUploadModal());
-    document.getElementById('open-upload-modal-btn')?.addEventListener('click', () =>
-      openUploadModal('content-tagging', state.selectedTagQueue)
-    );
-    document.getElementById('tag-lobby-upload-btn')?.addEventListener('click', () =>
-      openUploadModal('content-tagging', 'auto')
-    );
-    document.getElementById('mod-lobby-upload-btn')?.addEventListener('click', () =>
-      openUploadModal('moderation', 'auto')
-    );
+    document.getElementById('mod-lobby-upload-btn')?.addEventListener('click', () => openUploadModal('moderation', 'auto'));
+    document.getElementById('mod-workspace-upload-btn')?.addEventListener('click', () => openUploadModal('moderation', 'auto'));
+    document.getElementById('tag-lobby-upload-btn')?.addEventListener('click', () => openUploadModal('content-tagging', 'auto'));
+    document.getElementById('open-upload-modal-btn')?.addEventListener('click', () => openUploadModal('content-tagging', 'auto'));
+
+    document.getElementById('export-mod-btn')?.addEventListener('click', exportModerationCsv);
+    document.getElementById('export-tagged-btn')?.addEventListener('click', exportTaggingCsv);
+
     document.getElementById('close-upload-modal-btn')?.addEventListener('click', closeUploadModal);
     document.getElementById('cancel-upload-btn')?.addEventListener('click', closeUploadModal);
     document.getElementById('confirm-upload-btn')?.addEventListener('click', confirmDatasetImport);
-    document.getElementById('export-tagged-btn')?.addEventListener('click', exportTaggingCsv);
 
     document.getElementById('upload-target-queue')?.addEventListener('change', () => {
       if (state.pendingUpload) renderUploadPreview();
@@ -2074,69 +2360,47 @@
       if (file) handleFileSelection(file);
     });
 
-    // Moderation filter chips
-    document.querySelectorAll('#mod-filters .filter-chip').forEach((chip) => {
-      chip.addEventListener('click', () => {
-        state.modFilter = chip.dataset.filter;
-        document.querySelectorAll('#mod-filters .filter-chip').forEach((c) => {
-          c.classList.toggle('is-active', c === chip);
-        });
-        renderModeration();
-      });
-    });
-
-    // Moderation queue selection & actions
-    document.getElementById('mod-queue-list')?.addEventListener('click', (e) => {
-      const btn = e.target.closest('[data-mod-id]');
-      if (!btn) return;
-      state.selectedModId = btn.dataset.modId;
-      renderModeration();
-    });
-
+    // Moderation single-task workstation interactions
     document.getElementById('mod-inspector')?.addEventListener('click', (e) => {
-      const btn = e.target.closest('[data-mod-action]');
-      if (!btn) return;
-      handleModerationDecision(btn.dataset.modAction, btn.dataset.tone);
-    });
-
-    // Tagging filter chips, search, and pagination
-    document.querySelectorAll('#tag-filters .filter-chip').forEach((chip) => {
-      chip.addEventListener('click', () => {
-        state.tagFilter = chip.dataset.filter;
-        state.tagPage = 1;
-        document.querySelectorAll('#tag-filters .filter-chip').forEach((c) => {
-          c.classList.toggle('is-active', c === chip);
-        });
-        renderTagging();
-      });
-    });
-
-    document.getElementById('tag-search-input')?.addEventListener('input', (e) => {
-      state.tagSearch = e.target.value;
-      state.tagPage = 1;
-      renderTagging();
-    });
-
-    document.getElementById('tag-prev-page')?.addEventListener('click', () => {
-      if (state.tagPage > 1) {
-        state.tagPage -= 1;
-        renderTagging();
+      const vioBtn = e.target.closest('[data-select-violation]');
+      if (vioBtn) {
+        const noteInput = document.getElementById('mod-remark-input');
+        if (noteInput) state.draftRemarkNote = noteInput.value;
+        const val = vioBtn.dataset.selectViolation;
+        state.draftViolationTag = state.draftViolationTag === val ? '' : val;
+        renderModeration();
+        return;
+      }
+      const remBtn = e.target.closest('[data-select-remark]');
+      if (remBtn) {
+        const noteInput = document.getElementById('mod-remark-input');
+        if (noteInput) state.draftRemarkNote = noteInput.value;
+        const code = remBtn.dataset.selectRemark;
+        state.draftRemarkCode = state.draftRemarkCode === code ? '' : code;
+        renderModeration();
+        return;
+      }
+      if (e.target.closest('[data-mod-skip]')) {
+        skipModerationItem();
+        return;
+      }
+      const actionBtn = e.target.closest('[data-mod-action]');
+      if (actionBtn) {
+        handleModerationDecision(actionBtn.dataset.modAction);
+        return;
+      }
+      if (e.target.closest('#mod-empty-back-btn')) {
+        state.selectedModQueue = null;
+        renderModeration();
+        updateBreadcrumb();
+        return;
+      }
+      if (e.target.closest('#mod-empty-export-btn')) {
+        exportModerationCsv();
       }
     });
 
-    document.getElementById('tag-next-page')?.addEventListener('click', () => {
-      state.tagPage += 1;
-      renderTagging();
-    });
-
-    // Tagging queue selection & inspector interactions
-    document.getElementById('tag-queue-list')?.addEventListener('click', (e) => {
-      const btn = e.target.closest('[data-tag-id]');
-      if (!btn) return;
-      state.selectedTagId = btn.dataset.tagId;
-      renderTagging();
-    });
-
+    // Tagging single-task workstation interactions
     document.getElementById('tag-inspector')?.addEventListener('click', (e) => {
       const lvlBtn = e.target.closest('[data-set-level]');
       if (lvlBtn) {
@@ -2152,8 +2416,22 @@
         addCustomTag();
         return;
       }
+      if (e.target.closest('#skip-tag-btn')) {
+        skipTaggingItem();
+        return;
+      }
       if (e.target.closest('#submit-tags-btn')) {
         submitActiveTaggingItem();
+        return;
+      }
+      if (e.target.closest('#tag-empty-back-btn')) {
+        state.selectedTagQueue = null;
+        renderTagging();
+        updateBreadcrumb();
+        return;
+      }
+      if (e.target.closest('#tag-empty-export-btn')) {
+        exportTaggingCsv();
       }
     });
 
@@ -2180,6 +2458,7 @@
     renderTagging();
     renderQA();
     updateBreadcrumb();
+    startTaskTimers();
   }
 
   document.addEventListener('DOMContentLoaded', init);
