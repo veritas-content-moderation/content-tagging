@@ -395,38 +395,28 @@
             <div id="mod-queue-grid" class="queue-picker-grid" aria-label="Available moderation queues"></div>
           </div>
 
-          <!-- Active Queue 1-at-a-Time Workstation (Shown After Selecting a Queue) -->
+          <!-- Active Queue 4-Column 1-at-a-Time Workstation (Shown After Selecting a Queue) -->
           <div id="mod-workspace" class="queue-workspace" hidden>
-            <div class="active-queue-bar">
-              <div class="active-queue-left">
+            <div class="mod-top-bar">
+              <div class="mod-top-bar-left">
                 <button id="mod-back-to-queues" class="btn btn-secondary btn-sm" type="button">&larr; All Queues</button>
-                <div class="active-queue-meta">
-                  <h2 id="mod-active-queue-title" class="active-queue-title">Moderation Queue</h2>
-                  <p id="mod-active-queue-desc" class="active-queue-desc"></p>
-                </div>
+                <h2 id="mod-active-queue-title" class="mod-top-bar-title">Moderation Queue</h2>
+                <span id="mod-queue-counter" class="mono queue-counter-pill">0 remaining</span>
+                <span id="mod-completed-counter" class="mono queue-counter-pill is-done">0 completed</span>
               </div>
-              <div class="active-queue-right">
-                <label class="queue-switch-label" for="mod-queue-switch">Switch queue</label>
+              <div class="mod-top-bar-right">
+                <div class="single-task-timer">
+                  <span class="timer-label">Handle Time</span>
+                  <span id="mod-task-timer" class="mono timer-value">00:00</span>
+                </div>
                 <select id="mod-queue-switch" class="queue-select" aria-label="Switch moderation queue"></select>
+                <button id="mod-top-skip-btn" class="btn btn-secondary btn-sm" type="button">Skip</button>
                 <button id="mod-workspace-upload-btn" class="btn btn-secondary btn-sm" type="button">Upload</button>
                 <button id="export-mod-btn" class="btn btn-secondary btn-sm" type="button">Export CSV</button>
               </div>
             </div>
 
-            <div class="single-task-strip">
-              <div class="single-task-stats">
-                <span id="mod-queue-counter" class="mono queue-counter-pill">0 remaining</span>
-                <span id="mod-completed-counter" class="mono queue-counter-pill is-done">0 completed</span>
-              </div>
-              <div class="single-task-timer">
-                <span class="timer-label">Handle Time</span>
-                <span id="mod-task-timer" class="mono timer-value">00:00</span>
-              </div>
-            </div>
-
-            <div class="single-task-stage">
-              <div id="mod-inspector" class="inspector-card single-task-card" aria-live="polite"></div>
-            </div>
+            <div id="mod-inspector" aria-live="polite"></div>
           </div>
         </section>
 

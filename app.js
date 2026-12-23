@@ -111,10 +111,13 @@
     selectedQaQueue: null,
 
     // Single-task draft inputs (reset on each new item)
+    draftDecision: '', // 'approve' | 'reject' | 'escalate'
     draftViolationTag: '',
     draftRemarkCode: '',
     draftRemarkNote: '',
+    modMediaIndex: 0,
     modTaskStartTime: null,
+    modTaskStartStamp: '',
     tagTaskStartTime: null,
 
     // Completed moderation log for CSV export & session counters
@@ -289,13 +292,17 @@
         tenant: 'BP',
         contentType: 'dynamic_image',
         queueType: 'dynamic_image',
-        title: '#akoyaki',
-        excerpt: '{hashtag:Apolaki_864691128455555248} \nChecking tonight’s community challenge board.',
-        createdBy: 'gpr2pp76',
+        title: 'Win mo flex mo',
+        excerpt: 'Tara laro mga ka-BP! {hashtag:WinMoFlexMo_864691128455555248} {hashtag:Apolaki_864691128455555248}',
+        createdBy: 'bingoplusqx96anx',
+        nickname: 'MaritesLucky',
+        accountType: 'Official',
+        userBadge: 'VIP 3',
+        userAvatar: 'assets/demo_avatar.jpg',
         createdTime: '2026-12-22 14:25:03',
-        mediaCount: 1,
-        mediaUrls: [],
-        contentLevel: 0,
+        mediaCount: 2,
+        mediaUrls: ['assets/demo_game_post_1.jpg', 'assets/demo_game_post_2.jpg'],
+        contentLevel: 2,
         remarks: '',
       },
       {
@@ -306,6 +313,7 @@
         title: 'Quick feed test post',
         excerpt: 'hhhhugfufghgffuff — checking if keyboard spam triggers low-quality filter.',
         createdBy: 'bingoplusu6vet2',
+        accountType: 'UGC',
         createdTime: '2026-12-22 13:46:42',
         mediaCount: 0,
         mediaUrls: [],
@@ -320,9 +328,10 @@
         title: '',
         excerpt: 'Ang saya ng tuesday ko tamang higa lang tamang pindot sa cp hooorayyy!',
         createdBy: 'lp3c2z04d',
+        accountType: 'UGC',
         createdTime: '2026-12-22 22:55:59',
         mediaCount: 1,
-        mediaUrls: [],
+        mediaUrls: ['assets/demo_game_post_2.jpg'],
         contentLevel: 1,
         remarks: '',
       },
@@ -334,6 +343,7 @@
         title: '',
         excerpt: 'Sali sa mga events dito sa community ka-Buenas!',
         createdBy: 'lpdts6by',
+        accountType: 'UGC',
         createdTime: '2026-12-22 09:26:08',
         mediaCount: 0,
         mediaUrls: [],
@@ -348,9 +358,11 @@
         title: 'Avatar Upload #2882303761523857900',
         excerpt: '',
         createdBy: 'jtabb552',
+        accountType: 'UGC',
+        userAvatar: 'assets/demo_avatar.jpg',
         createdTime: '2026-12-22 15:47:01',
         mediaCount: 1,
-        mediaUrls: [],
+        mediaUrls: ['assets/demo_avatar.jpg'],
         contentLevel: 1,
         remarks: '',
       },
@@ -1002,6 +1014,11 @@
       queueEl.hidden = true;
       queueEl.textContent = '';
     }
+
+    const pageEl = document.querySelector('.page-content');
+    if (pageEl) {
+      pageEl.classList.toggle('is-mod-wide', state.activeTab === 'moderation' && Boolean(state.selectedModQueue));
+    }
   }
 
   function switchTab(tabId) {
@@ -1274,14 +1291,17 @@
     state.selectedModQueue = queueId;
     resetModDraft();
     state.modTaskStartTime = Date.now();
+    state.modTaskStartStamp = formatSqlTimestamp();
     renderModeration();
     updateBreadcrumb();
   }
 
   function resetModDraft() {
+    state.draftDecision = '';
     state.draftViolationTag = '';
     state.draftRemarkCode = '';
     state.draftRemarkNote = '';
+    state.modMediaIndex = 0;
   }
 
   function getActiveModerationItem() {
@@ -1305,6 +1325,107 @@
       `${state.moderatedResults.length.toLocaleString()} moderated`;
   }
 
+  function renderModMediaColumn(active) {
+    const urls = active.mediaUrls || [];
+    const total = urls.length;
+    const type = active.queueType || active.contentType;
+
+    if (total === 0) {
+      return `
+        <section class="mod-col" aria-label="Media Preview">
+          <div class="mod-panel-head">
+            <div class="mod-panel-head-left">
+              <span class="mod-panel-label">Media</span>
+              <span class="mod-panel-count">0 items</span>
+            </div>
+            <div class="mod-carousel-controls">
+              <button class="mod-icon-btn" type="button" disabled aria-label="Previous media">&lsaquo;</button>
+              <button class="mod-icon-btn" type="button" disabled aria-label="Next media">&rsaquo;</button>
+            </div>
+          </div>
+          <div class="mod-media-body">
+            <div class="mod-media-stage">
+              <div class="mod-media-empty">
+                <div class="mod-media-empty-title">No media attached</div>
+                <div>${type === 'nickname' ? 'Inspect the submitted nickname in the Text panel.' : 'This submission contains text only — inspect the Text panel.'}</div>
+              </div>
+            </div>
+          </div>
+        </section>
+      `;
+    }
+
+    const idx = Math.max(0, Math.min(state.modMediaIndex, total - 1));
+    state.modMediaIndex = idx;
+    const currentUrl = urls[idx];
+    const isVideo = type === 'dynamic_video' || /\.(m3u8|mp4|mov|webm)(\?|$)/i.test(currentUrl);
+    const isAvatar = type === 'avatar';
+
+    let stageContent = '';
+    let darkClass = 'has-dark-canvas';
+
+    if (isVideo) {
+      stageContent = `<video controls preload="metadata" src="${escapeHtml(currentUrl)}"></video>`;
+    } else if (isAvatar) {
+      darkClass = '';
+      stageContent = `
+        <div class="mod-avatar-stage-pair">
+          <div class="mod-avatar-stage-item">
+            <img class="avatar-preview-circle" src="${escapeHtml(currentUrl)}" alt="Avatar circle crop" onerror="this.style.opacity='0.3'" />
+            <span>Circle Crop</span>
+          </div>
+          <div class="mod-avatar-stage-item">
+            <img class="avatar-preview-square" src="${escapeHtml(currentUrl)}" alt="Avatar full image" onerror="this.style.opacity='0.3'" />
+            <span>Full Frame</span>
+          </div>
+        </div>
+      `;
+    } else {
+      stageContent = `<img src="${escapeHtml(currentUrl)}" alt="Media item ${idx + 1} of ${total}" onerror="this.style.opacity='0.3'" />`;
+    }
+
+    const thumbStripHtml =
+      total > 1
+        ? `
+        <div class="mod-thumb-strip" role="listbox" aria-label="Media thumbnails">
+          ${urls
+            .map(
+              (url, i) => `
+            <button class="mod-thumb-btn ${i === idx ? 'is-active' : ''}" data-media-idx="${i}" type="button" aria-label="View media #${i + 1}">
+              <img src="${escapeHtml(url)}" alt="Thumbnail ${i + 1}" loading="lazy" onerror="this.style.opacity='0.25'" />
+              <span class="mod-thumb-num">#${i + 1}</span>
+            </button>
+          `
+            )
+            .join('')}
+        </div>
+      `
+        : '';
+
+    return `
+      <section class="mod-col" aria-label="Media Preview">
+        <div class="mod-panel-head">
+          <div class="mod-panel-head-left">
+            <span class="mod-panel-label">Media</span>
+            <span class="mod-panel-count">${idx + 1} / ${total} ${total === 1 ? 'item' : 'items'}</span>
+          </div>
+          <div class="mod-carousel-controls">
+            <button class="mod-icon-btn" data-media-step="-1" type="button" ${idx <= 0 ? 'disabled' : ''} aria-label="Previous media">&lsaquo;</button>
+            <button class="mod-icon-btn" data-media-step="1" type="button" ${idx >= total - 1 ? 'disabled' : ''} aria-label="Next media">&rsaquo;</button>
+          </div>
+        </div>
+        <div class="mod-media-body">
+          <div class="mod-media-stage ${darkClass}">
+            <span class="mod-media-index-tag">#${idx + 1}</span>
+            <a class="mod-media-open-link" href="${escapeHtml(currentUrl)}" target="_blank" rel="noopener noreferrer">Open &#8599;</a>
+            ${stageContent}
+          </div>
+          ${thumbStripHtml}
+        </div>
+      </section>
+    `;
+  }
+
   function renderModeration() {
     const selectorEl = document.getElementById('mod-queue-selector');
     const workspaceEl = document.getElementById('mod-workspace');
@@ -1324,7 +1445,6 @@
 
     const meta = getQueueMeta(state.selectedModQueue);
     document.getElementById('mod-active-queue-title').textContent = meta?.name || 'Moderation Queue';
-    document.getElementById('mod-active-queue-desc').textContent = meta?.description || '';
     const switchEl = document.getElementById('mod-queue-switch');
     if (switchEl) switchEl.value = state.selectedModQueue;
 
@@ -1340,11 +1460,12 @@
     const active = getActiveModerationItem();
     if (!active) {
       state.modTaskStartTime = null;
+      state.modTaskStartStamp = '';
       document.getElementById('mod-task-timer').textContent = '00:00';
       inspectorEl.innerHTML = `
-        <div class="empty-state">
+        <div class="inspector-card empty-state" style="padding: 56px 24px;">
           <h3>${escapeHtml(meta?.name || 'Queue')} is complete</h3>
-          <p>All pending items in this queue have been moderated. Switch to another queue, export your CSV, or upload a new dataset.</p>
+          <p>All pending items in this queue have been moderated. Switch queues, export your CSV, or upload a new dataset.</p>
           <div style="margin-top: 16px; display: flex; justify-content: center; gap: 8px; flex-wrap: wrap;">
             <button class="btn btn-secondary btn-sm" id="mod-empty-back-btn" type="button">&larr; Back to All Queues</button>
             <button class="btn btn-primary btn-sm" id="mod-empty-export-btn" type="button">Export Moderated CSV</button>
@@ -1354,92 +1475,218 @@
       return;
     }
 
-    if (!state.modTaskStartTime) state.modTaskStartTime = Date.now();
-    document.getElementById('mod-task-timer').textContent = formatElapsed(state.modTaskStartTime);
+    if (!state.modTaskStartTime) {
+      state.modTaskStartTime = Date.now();
+      state.modTaskStartStamp = formatSqlTimestamp();
+    }
+    const elapsedText = formatElapsed(state.modTaskStartTime);
+    document.getElementById('mod-task-timer').textContent = elapsedText;
 
-    const tenantPill = active.tenant
-      ? `<span class="pill pill-neutral">Tenant: ${escapeHtml(active.tenant)}</span>`
-      : '';
+    const type = active.queueType || active.contentType;
+    const userInitials = (active.createdBy || 'U').slice(0, 2).toUpperCase();
+    const avatarHtml = active.userAvatar
+      ? `<img class="mod-user-avatar-sm" src="${escapeHtml(active.userAvatar)}" alt="User avatar" onerror="this.style.display='none'" />`
+      : `<div class="mod-user-avatar-fallback">${escapeHtml(userInitials)}</div>`;
+
+    const displayTitle = active.rawTitle || (type !== 'nickname' && type !== 'avatar' && type !== 'comment_text' && type !== 'comment_image' ? active.title : '');
+    const displayContent = active.excerpt || '';
+
+    const textFieldsHtml =
+      type === 'nickname'
+        ? `
+        <div class="mod-text-field">
+          <span class="mod-text-field-label">Nickname</span>
+          <div class="mod-text-box is-nickname">${escapeHtml(displayContent || active.title || '(Empty)')}</div>
+        </div>
+      `
+        : `
+        <div class="mod-text-field">
+          <span class="mod-text-field-label">Title</span>
+          <div class="mod-text-box ${displayTitle ? '' : 'is-empty'}">${displayTitle ? escapeHtml(displayTitle) : 'No title'}</div>
+        </div>
+        <div class="mod-text-field">
+          <span class="mod-text-field-label">Content</span>
+          <div class="mod-text-box is-content ${displayContent ? '' : 'is-empty'}">${displayContent ? formatPostContent(displayContent) : 'No text content'}</div>
+        </div>
+      `;
+
+    const violationPickerHtml =
+      state.draftDecision === 'reject'
+        ? `
+        <div class="mod-violation-section">
+          <div class="meta-box-label">Violation Tag (Required)</div>
+          <div class="mod-violation-list">
+            ${VIOLATION_TAGS.map((tag) => {
+              const isSelected = state.draftViolationTag === tag;
+              return `<button class="violation-chip ${isSelected ? 'is-selected' : ''}" data-select-violation="${escapeHtml(tag)}" type="button">${isSelected ? '✓ ' : ''}${escapeHtml(tag)}</button>`;
+            }).join('')}
+          </div>
+        </div>
+      `
+        : '';
 
     inspectorEl.innerHTML = `
-      <div class="inspector-head">
-        <div>
-          <span class="queue-item-id">ID: ${escapeHtml(active.id)}${active.createdTime ? ` &middot; ${escapeHtml(active.createdTime)}` : ''}</span>
-          <div style="margin-top: 4px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-            <span class="pill pill-info">${escapeHtml(active.contentType || active.queueType)}</span>
-            ${tenantPill}
-          </div>
-        </div>
-        <div style="display: flex; align-items: center; gap: 8px;">
-          <span class="mono" style="font-size: 12px; color: var(--ink-muted);">Next item pulls automatically</span>
-        </div>
-      </div>
-
-      <div class="inspector-body">
-        <div class="meta-grid">
-          <div class="meta-box">
-            <div class="meta-box-label">Created By</div>
-            <div class="meta-box-val mono">${escapeHtml(active.createdBy || '—')}</div>
-          </div>
-          <div class="meta-box">
-            <div class="meta-box-label">Media Count</div>
-            <div class="meta-box-val mono">${active.mediaCount || 0}</div>
-          </div>
-          <div class="meta-box">
-            <div class="meta-box-label">Content Level</div>
-            <div class="meta-box-val mono">Level ${active.contentLevel ?? 0}</div>
-          </div>
-        </div>
-
-        ${renderContentCanvas(active)}
-
-        <div class="decision-box">
-          <div>
-            <div class="meta-box-label" style="margin-bottom: 8px;">Violation Tag (Select when rejecting)</div>
-            <div class="tag-picker">
-              ${VIOLATION_TAGS.map((tag) => {
-                const isSelected = state.draftViolationTag === tag;
-                return `<button class="violation-chip ${isSelected ? 'is-selected' : ''}" data-select-violation="${escapeHtml(tag)}" type="button">${isSelected ? '✓ ' : ''}${escapeHtml(tag)}</button>`;
-              }).join('')}
+      <div class="mod-desk">
+        <!-- Column 1: Content Info / User Info / Moderation Info -->
+        <aside class="mod-col mod-info-rail" aria-label="Item Metadata">
+          <div class="mod-info-card">
+            <h3 class="mod-info-card-title">Content Info</h3>
+            <div class="mod-kv-list">
+              <div class="mod-kv-row">
+                <span class="mod-kv-label">Content ID:</span>
+                <span class="mod-kv-val mono">${escapeHtml(active.id)}</span>
+              </div>
+              <div class="mod-kv-row">
+                <span class="mod-kv-label">Published Time:</span>
+                <span class="mod-kv-val mono">${escapeHtml(active.createdTime || '—')}</span>
+              </div>
+              <div class="mod-kv-row">
+                <span class="mod-kv-label">Content Type:</span>
+                <span class="mod-kv-val">${escapeHtml(active.contentType || active.queueType)}</span>
+              </div>
+              ${
+                active.tenant
+                  ? `<div class="mod-kv-row"><span class="mod-kv-label">Tenant:</span><span class="mod-kv-val mono">${escapeHtml(active.tenant)}</span></div>`
+                  : ''
+              }
+              <div class="mod-kv-row">
+                <span class="mod-kv-label">Content Level:</span>
+                <span class="mod-kv-val mono">Level ${active.contentLevel ?? 0}</span>
+              </div>
             </div>
           </div>
 
-          <div>
-            <div class="meta-box-label" style="margin-bottom: 6px;">Audit Remark (Optional)</div>
+          <div class="mod-info-card">
+            <h3 class="mod-info-card-title">User Info</h3>
+            <div class="mod-kv-list">
+              <div class="mod-kv-row">
+                <span class="mod-kv-label">Username:</span>
+                <span class="mod-kv-val mono">${escapeHtml(active.createdBy || '—')}</span>
+              </div>
+              ${
+                active.nickname
+                  ? `<div class="mod-kv-row"><span class="mod-kv-label">Nickname:</span><span class="mod-kv-val">${escapeHtml(active.nickname)}</span></div>`
+                  : ''
+              }
+              ${
+                active.userBadge
+                  ? `<div class="mod-kv-row"><span class="mod-kv-label">Badge Level:</span><span class="mod-kv-val"><span class="mod-badge-vip">${escapeHtml(active.userBadge)}</span></span></div>`
+                  : ''
+              }
+              <div class="mod-kv-row">
+                <span class="mod-kv-label">Account Type:</span>
+                <span class="mod-kv-val"><span class="mod-badge-acct">${escapeHtml(active.accountType || active.creatorType || 'UGC')}</span></span>
+              </div>
+              <div class="mod-kv-row">
+                <span class="mod-kv-label">Avatar:</span>
+                <span class="mod-kv-val">${avatarHtml}</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="mod-info-card">
+            <h3 class="mod-info-card-title">Moderation Info</h3>
+            <div class="mod-kv-list">
+              <div class="mod-kv-row">
+                <span class="mod-kv-label">Reviewer Name:</span>
+                <span class="mod-kv-val mono">jordan.m@</span>
+              </div>
+              <div class="mod-kv-row">
+                <span class="mod-kv-label">Review Start:</span>
+                <span class="mod-kv-val mono">${escapeHtml(state.modTaskStartStamp || '—')}</span>
+              </div>
+              <div class="mod-kv-row">
+                <span class="mod-kv-label">Handle Time:</span>
+                <span id="mod-info-timer" class="mod-kv-val mono">${elapsedText}</span>
+              </div>
+            </div>
+          </div>
+        </aside>
+
+        <!-- Column 2: Media Viewer & Filmstrip -->
+        ${renderModMediaColumn(active)}
+
+        <!-- Column 3: Text Panel -->
+        <section class="mod-col" aria-label="Text Content">
+          <div class="mod-panel-head">
+            <div class="mod-panel-head-left">
+              <span class="mod-panel-label">Text</span>
+            </div>
+            ${
+              active.postUrl
+                ? `<a class="post-link-btn" href="${escapeHtml(active.postUrl)}" target="_blank" rel="noopener noreferrer">Original Post &#8599;</a>`
+                : ''
+            }
+          </div>
+          <div class="mod-text-body">
+            ${textFieldsHtml}
+          </div>
+        </section>
+
+        <!-- Column 4: Moderation Decision Rail -->
+        <aside class="mod-col mod-decision-rail" aria-label="Moderation Decision">
+          <div class="mod-decision-top">
+            <h3 class="mod-decision-title">Moderation Decision</h3>
+            <div class="mod-radio-group" role="radiogroup" aria-label="Moderation decision">
+              <label class="mod-radio-card ${state.draftDecision === 'approve' ? 'is-selected-approve' : ''}">
+                <span class="mod-radio-left">
+                  <input type="radio" name="mod-decision" value="approve" ${state.draftDecision === 'approve' ? 'checked' : ''} />
+                  <span>Approve</span>
+                </span>
+                <span class="kbd">A</span>
+              </label>
+
+              <label class="mod-radio-card ${state.draftDecision === 'reject' ? 'is-selected-reject' : ''}">
+                <span class="mod-radio-left">
+                  <input type="radio" name="mod-decision" value="reject" ${state.draftDecision === 'reject' ? 'checked' : ''} />
+                  <span>Reject</span>
+                </span>
+                <span class="kbd">R</span>
+              </label>
+
+              <label class="mod-radio-card ${state.draftDecision === 'escalate' ? 'is-selected-escalate' : ''}">
+                <span class="mod-radio-left">
+                  <input type="radio" name="mod-decision" value="escalate" ${state.draftDecision === 'escalate' ? 'checked' : ''} />
+                  <span>Escalate</span>
+                </span>
+                <span class="kbd">E</span>
+              </label>
+            </div>
+
+            ${violationPickerHtml}
+          </div>
+
+          <div class="mod-decision-bottom">
+            <div class="mod-decision-title" style="font-size: 12.5px;">Remark</div>
             <div class="remark-row">
               ${REMARK_CODES.map((code) => {
                 const isSel = state.draftRemarkCode === code;
                 return `<button class="remark-chip ${isSel ? 'is-selected' : ''}" data-select-remark="${code}" type="button">${code}</button>`;
               }).join('')}
-              <input id="mod-remark-input" class="text-input" type="text" placeholder="Optional moderator remark..." value="${escapeHtml(state.draftRemarkNote)}" style="min-width: 180px;" />
+            </div>
+            <textarea id="mod-remark-input" class="mod-remark-textarea" placeholder="Optional moderator note...">${escapeHtml(state.draftRemarkNote)}</textarea>
+            <div class="mod-submit-row">
+              <button class="btn btn-submit-exit" data-mod-submit="exit" type="button">Submit &amp; Exit</button>
+              <button class="btn btn-submit-next" data-mod-submit="next" type="button">Submit &amp; Next</button>
             </div>
           </div>
-        </div>
-      </div>
-
-      <div class="inspector-actions">
-        <div class="shortcut-hints">
-          <span><span class="kbd">A</span> Approve</span>
-          <span><span class="kbd">R</span> Reject</span>
-          <span><span class="kbd">E</span> Escalate</span>
-          <span><span class="kbd">S</span> Skip</span>
-        </div>
-        <div class="action-group">
-          <button class="btn btn-secondary btn-sm" data-mod-skip="true" type="button">Skip</button>
-          <button class="btn btn-success btn-sm" data-mod-action="approve" type="button">Approve &amp; Next</button>
-          <button class="btn btn-warning btn-sm" data-mod-action="escalate" type="button">Escalate</button>
-          <button class="btn btn-danger btn-sm" data-mod-action="reject" type="button">Reject &amp; Next</button>
-        </div>
+        </aside>
       </div>
     `;
   }
 
-  function handleModerationDecision(decision) {
+  function handleModerationSubmit(mode = 'next') {
     const active = getActiveModerationItem();
     if (!active) return;
 
     const noteInput = document.getElementById('mod-remark-input');
     if (noteInput) state.draftRemarkNote = noteInput.value.trim();
+
+    const decision = state.draftDecision;
+    if (!decision) {
+      showToast('Select Approve, Reject, or Escalate before submitting.');
+      return;
+    }
 
     if (decision === 'reject' && !state.draftViolationTag) {
       showToast('Select a violation tag before rejecting.');
@@ -1485,9 +1732,18 @@
     showToast(`${resolved.id} · ${labelMap[decision]} (${handleSec}s)`);
 
     resetModDraft();
-    state.modTaskStartTime = Date.now();
+    if (mode === 'exit') {
+      state.selectedModQueue = null;
+      state.modTaskStartTime = null;
+      state.modTaskStartStamp = '';
+    } else {
+      state.modTaskStartTime = Date.now();
+      state.modTaskStartStamp = formatSqlTimestamp();
+    }
+
     renderModeration();
     renderDashboard();
+    updateBreadcrumb();
   }
 
   function skipModerationItem() {
@@ -1504,6 +1760,7 @@
     state.moderationQueue.push(skipped);
     resetModDraft();
     state.modTaskStartTime = Date.now();
+    state.modTaskStartStamp = formatSqlTimestamp();
     showToast(`Skipped ${skipped.id} — loaded next task`);
     renderModeration();
   }
@@ -2201,8 +2458,11 @@
   function startTaskTimers() {
     setInterval(() => {
       if (state.activeTab === 'moderation' && state.selectedModQueue && state.modTaskStartTime) {
-        const el = document.getElementById('mod-task-timer');
-        if (el) el.textContent = formatElapsed(state.modTaskStartTime);
+        const formatted = formatElapsed(state.modTaskStartTime);
+        const topEl = document.getElementById('mod-task-timer');
+        const infoEl = document.getElementById('mod-info-timer');
+        if (topEl) topEl.textContent = formatted;
+        if (infoEl) infoEl.textContent = formatted;
       }
       if (state.activeTab === 'content-tagging' && state.selectedTagQueue && state.tagTaskStartTime) {
         const el = document.getElementById('tag-task-timer');
@@ -2260,6 +2520,8 @@
       selectQaQueue(e.target.value);
     });
 
+    document.getElementById('mod-top-skip-btn')?.addEventListener('click', skipModerationItem);
+
     // Mobile drawer
     document.getElementById('menu-toggle-btn')?.addEventListener('click', () => {
       const sidebar = document.getElementById('app-sidebar');
@@ -2268,7 +2530,7 @@
     });
     document.getElementById('sidebar-backdrop')?.addEventListener('click', closeMobileSidebar);
 
-    // Keyboard shortcuts (Escape + single-task Moderation hotkeys)
+    // Keyboard shortcuts (Escape + Moderation radio/carousel hotkeys)
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         closeMobileSidebar();
@@ -2281,11 +2543,27 @@
       if (!document.getElementById('upload-modal')?.hidden) return;
 
       if (state.activeTab === 'moderation' && state.selectedModQueue && getActiveModerationItem()) {
+        const active = getActiveModerationItem();
         const k = e.key.toLowerCase();
-        if (k === 'a') handleModerationDecision('approve');
-        else if (k === 'r') handleModerationDecision('reject');
-        else if (k === 'e') handleModerationDecision('escalate');
-        else if (k === 's') skipModerationItem();
+        if (k === 'a') {
+          state.draftDecision = 'approve';
+          state.draftViolationTag = '';
+          renderModeration();
+        } else if (k === 'r') {
+          state.draftDecision = 'reject';
+          renderModeration();
+        } else if (k === 'e') {
+          state.draftDecision = 'escalate';
+          renderModeration();
+        } else if (k === 's') {
+          skipModerationItem();
+        } else if (e.key === 'ArrowLeft' && (active.mediaUrls?.length || 0) > 1) {
+          state.modMediaIndex = Math.max(0, state.modMediaIndex - 1);
+          renderModeration();
+        } else if (e.key === 'ArrowRight' && (active.mediaUrls?.length || 0) > 1) {
+          state.modMediaIndex = Math.min(active.mediaUrls.length - 1, state.modMediaIndex + 1);
+          renderModeration();
+        }
       }
     });
 
@@ -2360,8 +2638,41 @@
       if (file) handleFileSelection(file);
     });
 
-    // Moderation single-task workstation interactions
-    document.getElementById('mod-inspector')?.addEventListener('click', (e) => {
+    // Moderation 4-column workstation interactions
+    const modInspector = document.getElementById('mod-inspector');
+    modInspector?.addEventListener('change', (e) => {
+      if (e.target.name === 'mod-decision') {
+        const noteInput = document.getElementById('mod-remark-input');
+        if (noteInput) state.draftRemarkNote = noteInput.value;
+        state.draftDecision = e.target.value;
+        if (state.draftDecision !== 'reject') state.draftViolationTag = '';
+        renderModeration();
+      }
+    });
+
+    modInspector?.addEventListener('click', (e) => {
+      const stepBtn = e.target.closest('[data-media-step]');
+      if (stepBtn) {
+        const noteInput = document.getElementById('mod-remark-input');
+        if (noteInput) state.draftRemarkNote = noteInput.value;
+        const active = getActiveModerationItem();
+        const total = active?.mediaUrls?.length || 0;
+        if (total > 0) {
+          state.modMediaIndex = Math.max(0, Math.min(total - 1, state.modMediaIndex + Number(stepBtn.dataset.mediaStep)));
+          renderModeration();
+        }
+        return;
+      }
+
+      const thumbBtn = e.target.closest('[data-media-idx]');
+      if (thumbBtn) {
+        const noteInput = document.getElementById('mod-remark-input');
+        if (noteInput) state.draftRemarkNote = noteInput.value;
+        state.modMediaIndex = Number(thumbBtn.dataset.mediaIdx);
+        renderModeration();
+        return;
+      }
+
       const vioBtn = e.target.closest('[data-select-violation]');
       if (vioBtn) {
         const noteInput = document.getElementById('mod-remark-input');
@@ -2371,6 +2682,7 @@
         renderModeration();
         return;
       }
+
       const remBtn = e.target.closest('[data-select-remark]');
       if (remBtn) {
         const noteInput = document.getElementById('mod-remark-input');
@@ -2380,21 +2692,20 @@
         renderModeration();
         return;
       }
-      if (e.target.closest('[data-mod-skip]')) {
-        skipModerationItem();
+
+      const submitBtn = e.target.closest('[data-mod-submit]');
+      if (submitBtn) {
+        handleModerationSubmit(submitBtn.dataset.modSubmit);
         return;
       }
-      const actionBtn = e.target.closest('[data-mod-action]');
-      if (actionBtn) {
-        handleModerationDecision(actionBtn.dataset.modAction);
-        return;
-      }
+
       if (e.target.closest('#mod-empty-back-btn')) {
         state.selectedModQueue = null;
         renderModeration();
         updateBreadcrumb();
         return;
       }
+
       if (e.target.closest('#mod-empty-export-btn')) {
         exportModerationCsv();
       }
