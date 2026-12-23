@@ -1,6 +1,6 @@
 /**
  * Veritas — Content Moderation & Tagging Studio
- * Interactive Workspace State, Navigation, File Upload & Live Stats
+ * Interactive Workspace State, Queue Selection, File Upload & Live Stats
  */
 
 (() => {
@@ -13,6 +13,60 @@
     'quality-assurance': 'Quality Assurance',
   };
 
+  const QUEUE_TYPES = [
+    {
+      id: 'dynamic-video',
+      name: 'Dynamic Video Moderation',
+      category: 'Dynamic Feed',
+      description: 'Short-form videos, gameplay reels, and user-uploaded clips.',
+      slaTarget: '10m SLA',
+    },
+    {
+      id: 'dynamic-image',
+      name: 'Dynamic Image Moderation',
+      category: 'Dynamic Feed',
+      description: 'Feed photos, screenshots, memes, and multi-image posts.',
+      slaTarget: '12m SLA',
+    },
+    {
+      id: 'dynamic-text',
+      name: 'Dynamic Text Moderation',
+      category: 'Dynamic Feed',
+      description: 'Community posts, hashtag threads, replies, and share links.',
+      slaTarget: '15m SLA',
+    },
+    {
+      id: 'avatar',
+      name: 'Avatar Moderation',
+      category: 'Identity',
+      description: 'User profile pictures, cropped portraits, and custom icons.',
+      slaTarget: '15m SLA',
+    },
+    {
+      id: 'nickname',
+      name: 'Nickname Moderation',
+      category: 'Identity',
+      description: 'Display names, handles, profanity filters, and impersonation.',
+      slaTarget: '10m SLA',
+    },
+    {
+      id: 'profile',
+      name: 'Profile Moderation',
+      category: 'Identity',
+      description: 'Account bios, profile banners, external links, and status text.',
+      slaTarget: '20m SLA',
+    },
+    {
+      id: 'game-review',
+      name: 'Game Review Moderation',
+      category: 'Store & Community',
+      description: 'Player ratings, game reviews, promo spam, and feedback threads.',
+      slaTarget: '20m SLA',
+    },
+  ];
+
+  const QUEUE_MAP = Object.fromEntries(QUEUE_TYPES.map((q) => [q.id, q]));
+
   const DAILY_GOAL = 300;
   const TAG_PAGE_SIZE = 25;
 
@@ -21,14 +75,21 @@
     timeframe: 'today',
     sessionModeratedDelta: 0,
     sessionTaggedDelta: 0,
+
+    // Per-tab selected queue (null = show Queue Selection Lobby first)
+    selectedModQueue: null,
+    selectedTagQueue: null,
+    selectedQaQueue: null,
+
     modFilter: 'all',
-    selectedModId: 'MOD-4821',
+    selectedModId: null,
     tagFilter: 'untagged',
     tagSearch: '',
     tagPage: 1,
-    selectedTagId: 'TAG-9104',
+    selectedTagId: null,
+
     uploadedDataset: null, // { fileName, totalRows, headers }
-    pendingUpload: null,   // { fileName, headers, items }
+    pendingUpload: null,   // { fileName, headers, items, file }
 
     statsByRange: {
       today: {
@@ -136,39 +197,39 @@
       {
         id: 'MOD-4820',
         summary: 'Community thread on supplement dosage claims',
-        workflow: 'Moderation',
+        workflow: 'Dynamic Text',
         result: 'Removed',
         resultTone: 'danger',
         time: '4m ago',
       },
       {
         id: 'TAG-9103',
-        summary: 'Short-form documentary: Urban Grid Resilience',
-        workflow: 'Tagging',
+        summary: 'Short-form clip: Holiday Tournament Highlights',
+        workflow: 'Dynamic Video',
         result: '4 tags applied',
         resultTone: 'info',
         time: '9m ago',
       },
       {
         id: 'MOD-4819',
-        summary: 'Marketplace electronics listing — warranty wording',
-        workflow: 'Moderation',
-        result: 'Approved',
-        resultTone: 'success',
+        summary: 'User display handle review — official_admin_ph',
+        workflow: 'Nickname',
+        result: 'Removed',
+        resultTone: 'danger',
         time: '15m ago',
       },
       {
         id: 'TAG-9102',
-        summary: 'Podcast clip: Emerging Fintech Regulation',
-        workflow: 'Tagging',
+        summary: 'Player review: Color Game Tournament Season 4',
+        workflow: 'Game Review',
         result: '3 tags applied',
         resultTone: 'info',
         time: '23m ago',
       },
       {
         id: 'MOD-4818',
-        summary: 'User reply flagged for coordinated spam link',
-        workflow: 'Moderation',
+        summary: 'Profile bio linking to unverified external payout form',
+        workflow: 'Profile',
         result: 'Escalated',
         resultTone: 'warning',
         time: '31m ago',
@@ -176,8 +237,62 @@
     ],
 
     moderationQueue: [
+      // Dynamic Video Moderation
+      {
+        id: 'VID-2101',
+        queueType: 'dynamic-video',
+        title: 'Gameplay clip with unverified third-party top-up overlay',
+        severity: 'high',
+        policy: 'Unauthorized Commercial / Scam Overlay',
+        source: 'Dynamic Video Feed',
+        confidence: '91% model flag',
+        sla: '05m left',
+        excerpt:
+          '00:28 vertical clip showing a screen recording with a pinned banner advertising “50% discounted wallet credits via external Telegram agent.”',
+      },
+      {
+        id: 'VID-2102',
+        queueType: 'dynamic-video',
+        title: 'Live win reaction reel with loud background music',
+        severity: 'low',
+        policy: 'Copyright / Audio Check',
+        source: 'Dynamic Video Feed',
+        confidence: '62% model flag',
+        sla: '18m left',
+        excerpt:
+          '00:19 celebration video from community tournament finals; background audio contains brief chart-track excerpt.',
+      },
+
+      // Dynamic Image Moderation
+      {
+        id: 'IMG-3201',
+        queueType: 'dynamic-image',
+        title: 'Screenshot post displaying phone number and QR code',
+        severity: 'high',
+        policy: 'PII / Off-Platform Solicitation',
+        source: 'Dynamic Image Feed',
+        confidence: '89% model flag',
+        sla: '07m left',
+        excerpt:
+          '2-image carousel containing a cropped payment receipt and a personal QR code inviting users to DM for private group entry.',
+      },
+      {
+        id: 'IMG-3202',
+        queueType: 'dynamic-image',
+        title: 'Holiday meme graphic posted to community feed',
+        severity: 'medium',
+        policy: 'Harassment / Mild Profanity',
+        source: 'Dynamic Image Feed',
+        confidence: '74% model flag',
+        sla: '16m left',
+        excerpt:
+          'User-submitted meme image joking about losing streaks with mild slang text overlaid across the bottom caption.',
+      },
+
+      // Dynamic Text Moderation
       {
         id: 'MOD-4821',
+        queueType: 'dynamic-text',
         title: 'Sponsored giveaway post linking to external form',
         severity: 'high',
         policy: 'Deceptive Financial / Phishing',
@@ -188,50 +303,134 @@
           '“Limited 2-hour verification drop! Enter your account recovery code on our partner portal to claim early creator payout credits before midnight.”',
       },
       {
-        id: 'MOD-4822',
-        title: 'Product review containing heated personal remarks',
-        severity: 'medium',
-        policy: 'Harassment & Civility',
-        source: 'Marketplace Reviews',
-        confidence: '78% model flag',
-        sla: '14m left',
-        excerpt:
-          '“This seller clearly has no idea how shipping works and shouldn’t be allowed near a business. Complete waste of time — avoid their storefront.”',
-      },
-      {
-        id: 'MOD-4823',
-        title: 'Medical home-remedy guide in lifestyle group',
-        severity: 'high',
-        policy: 'Health Misinformation',
-        source: 'Public Groups',
-        confidence: '86% model flag',
-        sla: '11m left',
-        excerpt:
-          '“Skip prescription antibiotics altogether — mixing these three kitchen oils clears acute bacterial infections within 48 hours guaranteed.”',
-      },
-      {
         id: 'MOD-4824',
+        queueType: 'dynamic-text',
         title: 'Automated repost of regional weather advisory',
         severity: 'low',
         policy: 'Duplicate / Spam Signals',
-        source: 'Local News Hub',
+        source: 'Community Feed',
         confidence: '61% model flag',
         sla: '29m left',
         excerpt:
           '“Advisory update: Coastal winds expected to reach 55 km/h through Tuesday morning. Commuters advised to monitor transit alerts.”',
       },
+
+      // Avatar Moderation
+      {
+        id: 'AVT-5011',
+        queueType: 'avatar',
+        title: 'Avatar using official Veritas Support badge template',
+        severity: 'high',
+        policy: 'Staff Impersonation',
+        source: 'User Avatar Upload',
+        confidence: '94% model flag',
+        sla: '08m left',
+        excerpt:
+          'Circular avatar image featuring the brand shield emblem and bold text reading “OFFICIAL ADMIN — DM FOR REFUND.”',
+      },
+      {
+        id: 'AVT-5012',
+        queueType: 'avatar',
+        title: 'Stylized esports mascot portrait upload',
+        severity: 'low',
+        policy: 'Borderline Visual Classifier',
+        source: 'User Avatar Upload',
+        confidence: '58% model flag',
+        sla: '24m left',
+        excerpt:
+          'Illustrated neon arcade character avatar flagged for bright contrast; no policy violations detected on visual preview.',
+      },
+
+      // Nickname Moderation
+      {
+        id: 'NCK-6101',
+        queueType: 'nickname',
+        title: 'Handle update: "Support_Admin_Payout99"',
+        severity: 'high',
+        policy: 'Impersonation / Account Safety',
+        source: 'Display Name Change',
+        confidence: '95% model flag',
+        sla: '04m left',
+        excerpt:
+          'Requested display nickname: "Support_Admin_Payout99" (previous handle: "player_marco88"). Matches protected staff keyword list.',
+      },
+      {
+        id: 'NCK-6102',
+        queueType: 'nickname',
+        title: 'Handle update: "LuckyBoss_2026"',
+        severity: 'low',
+        policy: 'Automated Keyword Watch',
+        source: 'Display Name Change',
+        confidence: '55% model flag',
+        sla: '21m left',
+        excerpt:
+          'Requested display nickname: "LuckyBoss_2026". Clean alphanumeric handle with no offensive or deceptive substrings.',
+      },
+
+      // Profile Moderation
+      {
+        id: 'PRF-7301',
+        queueType: 'profile',
+        title: 'Profile bio advertising unverified cashout group',
+        severity: 'high',
+        policy: 'Off-Platform Financial Solicitation',
+        source: 'Account Profile Bio',
+        confidence: '88% model flag',
+        sla: '09m left',
+        excerpt:
+          'Bio text: “Guaranteed jackpot tips & instant load transfer! Click my pinned shortlink or message @fast_agents_ph for VIP room access.”',
+      },
+      {
+        id: 'PRF-7302',
+        queueType: 'profile',
+        title: 'Profile bio listing streaming schedule and clan tag',
+        severity: 'low',
+        policy: 'External Handle Mention',
+        source: 'Account Profile Bio',
+        confidence: '59% model flag',
+        sla: '27m left',
+        excerpt:
+          'Bio text: “Casual streamer every Fri–Sun 8PM PHT. Team Manila Aces. Drop a hello in community chat!”',
+      },
+
+      // Game Review Moderation
+      {
+        id: 'GRV-8401',
+        queueType: 'game-review',
+        title: '1-star review containing targeted insults toward moderator',
+        severity: 'medium',
+        policy: 'Harassment & Civility',
+        source: 'Game Review Hub',
+        confidence: '82% model flag',
+        sla: '14m left',
+        excerpt:
+          '“Worst update ever. Whoever coded the matchmaking should be fired immediately — absolute garbage developers.”',
+      },
+      {
+        id: 'GRV-8402',
+        queueType: 'game-review',
+        title: '5-star review stuffed with external referral codes',
+        severity: 'medium',
+        policy: 'Spam / Referral Flooding',
+        source: 'Game Review Hub',
+        confidence: '84% model flag',
+        sla: '17m left',
+        excerpt:
+          '“Great game! Use my referral code WIN999888 on external site bonus-claim.example to get extra coins now!!”',
+      },
     ],
 
     taggingQueue: [
       {
-        id: 'TAG-9104',
-        rawTitle: 'Explainer: How Carbon Capture Facilities Scale',
-        title: 'Explainer: How Carbon Capture Facilities Scale',
+        id: 'TAG-9101',
+        queueType: 'dynamic-video',
+        rawTitle: 'Highlight Reel: 12 Games of Christmas Finals',
+        title: 'Highlight Reel: 12 Games of Christmas Finals',
         format: 'Content Writer',
         creatorType: 'Content Writer',
-        createdBy: 'editorial_desk',
+        createdBy: 'video_studio_ph',
         createdTime: '2026-12-20 14:15:00',
-        mediaCount: 0,
+        mediaCount: 1,
         mediaUrls: [],
         postUrl: '',
         configurationId: '0',
@@ -240,37 +439,38 @@
         auditTime: '2026-12-20 14:22:00',
         remarks: 'Labelled - Moderator',
         excerpt:
-          'Studio-produced explainer walking through direct air capture plants, industrial storage costs, and 2030 policy incentives across Europe and North America.',
-        sourceTags: [],
-        suggestedTags: ['Climate Tech', 'Educational', 'Brand Safe', 'Energy Policy', 'All Ages'],
-        selectedTags: ['Climate Tech', 'Educational', 'Brand Safe'],
+          '{hashtag:12GamesOfChristmas_4899916394579519666} 60-second recap reel featuring top community winners and event highlights.',
+        sourceTags: ['event_highlight'],
+        suggestedTags: ['event_highlight', '#12GamesOfChristmas', 'Gaming', 'Community Event', 'Brand Safe'],
+        selectedTags: ['event_highlight', 'Community Event'],
         isTagged: false,
       },
       {
-        id: 'TAG-9105',
-        rawTitle: 'Editorial: Navigating Youth Screen-Time Guidelines',
-        title: 'Editorial: Navigating Youth Screen-Time Guidelines',
-        format: 'Content Writer',
-        creatorType: 'Content Writer',
-        createdBy: 'wellbeing_team',
-        createdTime: '2026-12-20 15:02:11',
-        mediaCount: 0,
+        id: 'TAG-9104',
+        queueType: 'dynamic-image',
+        rawTitle: 'Paldo lahat — Weekend Community Screenshot',
+        title: 'Paldo lahat — Weekend Community Screenshot',
+        format: 'UGC',
+        creatorType: 'UGC',
+        createdBy: 'bingoplusywrw6c',
+        createdTime: '2026-12-20 22:08:49',
+        mediaCount: 1,
         mediaUrls: [],
         postUrl: '',
-        configurationId: '0',
-        contentLevel: 2,
-        auditor: 'alwin.b@',
-        auditTime: '2026-12-20 15:09:40',
+        configurationId: '4035225266123994417',
+        contentLevel: 3,
+        auditor: 'johnk.p@',
+        auditTime: '2026-12-20 22:12:46',
         remarks: 'Labelled - Moderator',
-        excerpt:
-          'Long-form journalism reviewing pediatric studies on adolescent social media usage, parental controls, and school device policies.',
-        sourceTags: [],
-        suggestedTags: ['Parenting', 'Digital Wellbeing', 'Sensitive Topic', 'News & Editorial', 'Brand Safe'],
-        selectedTags: ['Digital Wellbeing', 'News & Editorial'],
+        excerpt: 'Sana pumaldo! Sharing tonight’s leaderboard screenshot with the community squad.',
+        sourceTags: ['share_link'],
+        suggestedTags: ['share_link', 'Gaming', 'Brand Safe', 'User Discussion', 'Community Event'],
+        selectedTags: ['share_link', 'Gaming'],
         isTagged: false,
       },
       {
         id: 'TAG-9106',
+        queueType: 'dynamic-text',
         rawTitle: 'Community Holiday Event Check-In',
         title: 'Community Holiday Event Check-In',
         format: 'UGC',
@@ -286,50 +486,216 @@
         auditTime: '2026-12-20 18:45:00',
         remarks: 'Labelled - System',
         excerpt:
-          '{hashtag:12GamesOfChristmas_4899916394579519666} Excited to join tonight’s community challenge with everyone!',
-        sourceTags: ['share_link'],
-        suggestedTags: ['share_link', '#12GamesOfChristmas', 'Community Event', 'Gaming', 'Brand Safe'],
-        selectedTags: ['share_link', 'Community Event'],
+          '{hashtag:BetterCareEveryDay_6052837899186276625} Excited to join tonight’s community challenge with everyone!',
+        sourceTags: [],
+        suggestedTags: ['#BetterCareEveryDay', 'Community Event', 'Gaming', 'Brand Safe', 'Low Effort'],
+        selectedTags: ['Community Event'],
+        isTagged: false,
+      },
+      {
+        id: 'TAG-9108',
+        queueType: 'avatar',
+        rawTitle: 'Avatar Submission — Festive Mascot Icon',
+        title: 'Avatar Submission — Festive Mascot Icon',
+        format: 'UGC',
+        creatorType: 'UGC',
+        createdBy: 'player_celine22',
+        createdTime: '2026-12-20 16:12:04',
+        mediaCount: 1,
+        mediaUrls: [],
+        postUrl: '',
+        configurationId: '0',
+        contentLevel: 1,
+        auditor: 'alwin.b@',
+        auditTime: '2026-12-20 16:14:20',
+        remarks: 'Labelled - System',
+        excerpt: 'Custom illustrated avatar uploaded for seasonal profile badge theme.',
+        sourceTags: [],
+        suggestedTags: ['Brand Safe', 'Illustrated Avatar', 'Seasonal Theme', 'All Ages'],
+        selectedTags: ['Brand Safe'],
+        isTagged: false,
+      },
+      {
+        id: 'TAG-9110',
+        queueType: 'nickname',
+        rawTitle: 'Nickname Tagging — "Mayari_Champ_PH"',
+        title: 'Nickname Tagging — "Mayari_Champ_PH"',
+        format: 'UGC',
+        creatorType: 'UGC',
+        createdBy: 'bingoplus5f02hi',
+        createdTime: '2026-12-20 19:20:17',
+        mediaCount: 0,
+        mediaUrls: [],
+        postUrl: '',
+        configurationId: '0',
+        contentLevel: 1,
+        auditor: 'alwin.b@',
+        auditTime: '2026-12-20 19:20:47',
+        remarks: 'Labelled - Moderator',
+        excerpt: 'User display handle referencing the Mayari seasonal event leaderboard.',
+        sourceTags: [],
+        suggestedTags: ['Brand Safe', 'Regional PH', 'Gaming', 'Event Reference'],
+        selectedTags: ['Brand Safe', 'Regional PH'],
+        isTagged: false,
+      },
+      {
+        id: 'TAG-9112',
+        queueType: 'profile',
+        rawTitle: 'Profile Bio — Creator Community Host',
+        title: 'Profile Bio — Creator Community Host',
+        format: 'Content Writer',
+        creatorType: 'Content Writer',
+        createdBy: 'host_marissa',
+        createdTime: '2026-12-20 11:05:33',
+        mediaCount: 0,
+        mediaUrls: [],
+        postUrl: '',
+        configurationId: '0',
+        contentLevel: 2,
+        auditor: 'jeann.h@',
+        auditTime: '2026-12-20 11:10:02',
+        remarks: 'Labelled - Moderator',
+        excerpt: 'Verified creator profile bio highlighting weekly livestream trivia nights and community Q&A sessions.',
+        sourceTags: [],
+        suggestedTags: ['Verified Creator', 'Community Event', 'Brand Safe', 'Promotional'],
+        selectedTags: ['Verified Creator', 'Brand Safe'],
+        isTagged: false,
+      },
+      {
+        id: 'TAG-9114',
+        queueType: 'game-review',
+        rawTitle: 'Review: Pacman Color Game — Smooth mobile controls',
+        title: 'Review: Pacman Color Game — Smooth mobile controls',
+        format: 'UGC',
+        creatorType: 'UGC',
+        createdBy: 'gp5pr5x4',
+        createdTime: '2026-12-20 18:54:33',
+        mediaCount: 0,
+        mediaUrls: [],
+        postUrl: '',
+        configurationId: '0',
+        contentLevel: 2,
+        auditor: 'katrine.b@',
+        auditTime: '2026-12-20 18:55:23',
+        remarks: 'Labelled - Moderator',
+        excerpt: 'Fast loading on older Android phones and clear round animations. Would love a dark-mode lobby toggle.',
+        sourceTags: ['Pacman_Color_Game_Share'],
+        suggestedTags: ['Pacman_Color_Game_Share', 'Positive Feedback', 'Feature Request', 'Brand Safe', 'Gaming'],
+        selectedTags: ['Pacman_Color_Game_Share', 'Positive Feedback'],
         isTagged: false,
       },
     ],
 
     qaAudits: [
       {
+        id: 'QA-325',
+        queueType: 'dynamic-video',
+        workflow: 'Moderation',
+        yourDecision: 'Approved (Safe)',
+        qaVerdict: 'Escalated — Borderline Promo',
+        status: 'Calibration',
+        acknowledged: false,
+        note: 'Video overlays containing third-party wallet handles must be escalated to Tier 2 even when spoken audio is benign.',
+      },
+      {
+        id: 'QA-324',
+        queueType: 'dynamic-video',
+        workflow: 'Content Tagging',
+        yourDecision: 'Gaming, Community Event, Brand Safe',
+        qaVerdict: 'Exact Match',
+        status: 'Match',
+        acknowledged: true,
+        note: 'Accurate event taxonomy and suitability level.',
+      },
+      {
+        id: 'QA-323',
+        queueType: 'dynamic-image',
+        workflow: 'Moderation',
+        yourDecision: 'Removed (PII Exposure)',
+        qaVerdict: 'Exact Match',
+        status: 'Match',
+        acknowledged: true,
+        note: 'Properly flagged unredacted QR payment screenshot.',
+      },
+      {
+        id: 'QA-322',
+        queueType: 'dynamic-image',
+        workflow: 'Content Tagging',
+        yourDecision: 'share_link, Gaming',
+        qaVerdict: 'Exact Match',
+        status: 'Match',
+        acknowledged: true,
+        note: 'Correct multi-media content level and share tag.',
+      },
+      {
         id: 'QA-319',
+        queueType: 'dynamic-text',
         workflow: 'Moderation',
         yourDecision: 'Approved (Safe)',
         qaVerdict: 'Escalated — Borderline Claim',
         status: 'Calibration',
         acknowledged: false,
-        note: 'Borderline health efficacy claim should be escalated to Policy Tier 2 when accompanied by an affiliate checkout link.',
+        note: 'Borderline payout claim should be escalated to Policy Tier 2 when accompanied by an affiliate checkout link.',
       },
       {
         id: 'QA-318',
+        queueType: 'dynamic-text',
         workflow: 'Content Tagging',
-        yourDecision: 'Finance, Brand Safe, Educational',
+        yourDecision: 'Community Event, Brand Safe',
         qaVerdict: 'Exact Match',
         status: 'Match',
         acknowledged: true,
-        note: 'Clean taxonomy coverage including regional suitability.',
+        note: 'Clean taxonomy coverage including hashtag mapping.',
       },
       {
         id: 'QA-317',
+        queueType: 'avatar',
         workflow: 'Moderation',
-        yourDecision: 'Removed (Phishing)',
+        yourDecision: 'Removed (Staff Impersonation)',
         qaVerdict: 'Exact Match',
         status: 'Match',
         acknowledged: true,
-        note: 'Correctly identified credential-harvesting redirect.',
+        note: 'Correctly identified spoofed admin badge avatar.',
       },
       {
         id: 'QA-316',
-        workflow: 'Content Tagging',
-        yourDecision: 'Gaming, Teen 13+, Live Stream',
+        queueType: 'nickname',
+        workflow: 'Moderation',
+        yourDecision: 'Removed (Impersonation)',
         qaVerdict: 'Exact Match',
         status: 'Match',
         acknowledged: true,
-        note: 'Accurate age-rating tag applied.',
+        note: 'Handle contained reserved support prefix.',
+      },
+      {
+        id: 'QA-315',
+        queueType: 'profile',
+        workflow: 'Moderation',
+        yourDecision: 'Escalated (Off-Platform Link)',
+        qaVerdict: 'Exact Match',
+        status: 'Match',
+        acknowledged: true,
+        note: 'Properly routed bio solicitation to Fraud & Risk.',
+      },
+      {
+        id: 'QA-314',
+        queueType: 'game-review',
+        workflow: 'Moderation',
+        yourDecision: 'Approved (Constructive Critique)',
+        qaVerdict: 'Calibration — Mild Profanity',
+        status: 'Calibration',
+        acknowledged: false,
+        note: 'Game critiques are permitted, but reviews targeting individual staff members should be removed under Civility.',
+      },
+      {
+        id: 'QA-313',
+        queueType: 'game-review',
+        workflow: 'Content Tagging',
+        yourDecision: 'Positive Feedback, Feature Request',
+        qaVerdict: 'Exact Match',
+        status: 'Match',
+        acknowledged: true,
+        note: 'Well-tagged product feedback for game team triage.',
       },
     ],
   };
@@ -345,6 +711,10 @@
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#039;');
+  }
+
+  function getQueueMeta(queueId) {
+    return QUEUE_MAP[queueId] || null;
   }
 
   function formatPostContent(rawText) {
@@ -389,9 +759,45 @@
     }).format(new Date());
   }
 
+  function populateQueueSelects() {
+    const optionsHtml = QUEUE_TYPES.map(
+      (q) => `<option value="${escapeHtml(q.id)}">${escapeHtml(q.name)}</option>`
+    ).join('');
+
+    ['mod-queue-switch', 'tag-queue-switch', 'qa-queue-switch'].forEach((id) => {
+      const sel = document.getElementById(id);
+      if (sel) sel.innerHTML = optionsHtml;
+    });
+  }
+
   /* ========================================================================
-     Navigation & Mobile Sidebar
+     Navigation, Breadcrumb & Mobile Sidebar
      ======================================================================== */
+
+  function updateBreadcrumb() {
+    const sectionEl = document.getElementById('topbar-section-name');
+    const sepEl = document.getElementById('topbar-queue-sep');
+    const queueEl = document.getElementById('topbar-queue-name');
+    if (!sectionEl || !sepEl || !queueEl) return;
+
+    sectionEl.textContent = TAB_LABELS[state.activeTab] || 'Dashboard';
+
+    let activeQueueId = null;
+    if (state.activeTab === 'moderation') activeQueueId = state.selectedModQueue;
+    if (state.activeTab === 'content-tagging') activeQueueId = state.selectedTagQueue;
+    if (state.activeTab === 'quality-assurance') activeQueueId = state.selectedQaQueue;
+
+    const meta = getQueueMeta(activeQueueId);
+    if (meta) {
+      sepEl.hidden = false;
+      queueEl.hidden = false;
+      queueEl.textContent = meta.name;
+    } else {
+      sepEl.hidden = true;
+      queueEl.hidden = true;
+      queueEl.textContent = '';
+    }
+  }
 
   function switchTab(tabId) {
     if (!TAB_LABELS[tabId]) return;
@@ -407,14 +813,12 @@
       panel.classList.toggle('is-active', panel.id === `panel-${tabId}`);
     });
 
-    const breadcrumb = document.getElementById('topbar-section-name');
-    if (breadcrumb) breadcrumb.textContent = TAB_LABELS[tabId];
-
     const timeframeControl = document.getElementById('timeframe-control');
     if (timeframeControl) {
       timeframeControl.style.display = tabId === 'dashboard' ? 'inline-flex' : 'none';
     }
 
+    updateBreadcrumb();
     closeMobileSidebar();
   }
 
@@ -599,20 +1003,119 @@
   }
 
   /* ========================================================================
-     Moderation Tab
+     Queue Selection Lobby Renderer (Shared Across Mod, Tagging & QA)
      ======================================================================== */
 
+  function renderQueueLobby(gridId, tabKind) {
+    const grid = document.getElementById(gridId);
+    if (!grid) return;
+
+    grid.innerHTML = QUEUE_TYPES.map((q) => {
+      let badgeText = '';
+      let badgeClass = '';
+      let footMeta = q.slaTarget;
+      let ctaLabel = 'Enter Queue';
+
+      if (tabKind === 'moderation') {
+        const items = state.moderationQueue.filter((i) => i.queueType === q.id);
+        const highCount = items.filter((i) => i.severity === 'high').length;
+        badgeText = `${items.length.toLocaleString()} pending`;
+        badgeClass = items.length === 0 ? 'is-empty' : highCount > 0 ? 'is-warning' : '';
+        footMeta = highCount > 0 ? `${highCount} high · ${q.slaTarget}` : q.slaTarget;
+      } else if (tabKind === 'content-tagging') {
+        const allItems = state.taggingQueue.filter((i) => i.queueType === q.id);
+        const untagged = allItems.filter((i) => !i.isTagged).length;
+        const tagged = allItems.length - untagged;
+        badgeText = `${untagged.toLocaleString()} untagged`;
+        badgeClass = untagged === 0 ? 'is-empty' : '';
+        footMeta = `${tagged.toLocaleString()} / ${allItems.length.toLocaleString()} tagged`;
+      } else if (tabKind === 'quality-assurance') {
+        const audits = state.qaAudits.filter((a) => a.queueType === q.id);
+        const openNotes = audits.filter((a) => !a.acknowledged).length;
+        const matches = audits.filter((a) => a.status === 'Match').length;
+        const pct = audits.length > 0 ? Math.round((matches / audits.length) * 100) : 100;
+        const auditWord = audits.length === 1 ? 'audit' : 'audits';
+        const sampleWord = audits.length === 1 ? 'sample' : 'samples';
+        badgeText = openNotes > 0 ? `${openNotes} open note${openNotes > 1 ? 's' : ''}` : `${audits.length} ${auditWord}`;
+        badgeClass = openNotes > 0 ? 'is-warning' : audits.length === 0 ? 'is-empty' : '';
+        footMeta = audits.length > 0 ? `${pct}% · ${audits.length} ${sampleWord}` : 'No audits yet';
+        ctaLabel = 'Review Audits';
+      }
+
+      return `
+        <button class="queue-type-card" data-select-queue="${escapeHtml(q.id)}" data-queue-tab="${escapeHtml(tabKind)}" type="button">
+          <div class="queue-type-top">
+            <span class="queue-type-category">${escapeHtml(q.category)}</span>
+            <span class="queue-type-count ${badgeClass}">${escapeHtml(badgeText)}</span>
+          </div>
+          <h3 class="queue-type-title">${escapeHtml(q.name)}</h3>
+          <p class="queue-type-desc">${escapeHtml(q.description)}</p>
+          <div class="queue-type-foot">
+            <span class="mono">${escapeHtml(footMeta)}</span>
+            <span class="queue-type-cta">${escapeHtml(ctaLabel)} &rarr;</span>
+          </div>
+        </button>
+      `;
+    }).join('');
+  }
+
+  /* ========================================================================
+     Moderation Tab (Queue Lobby + Queue-Scoped Workspace)
+     ======================================================================== */
+
+  function selectModerationQueue(queueId) {
+    state.selectedModQueue = queueId;
+    state.modFilter = 'all';
+    state.selectedModId = null;
+
+    document.querySelectorAll('#mod-filters .filter-chip').forEach((c) => {
+      c.classList.toggle('is-active', c.dataset.filter === 'all');
+    });
+
+    renderModeration();
+    updateBreadcrumb();
+  }
+
   function getFilteredModeration() {
-    if (state.modFilter === 'all') return state.moderationQueue;
-    return state.moderationQueue.filter((item) => item.severity === state.modFilter);
+    if (!state.selectedModQueue) return [];
+    return state.moderationQueue.filter((item) => {
+      if (item.queueType !== state.selectedModQueue) return false;
+      if (state.modFilter !== 'all' && item.severity !== state.modFilter) return false;
+      return true;
+    });
   }
 
   function renderModeration() {
+    const selectorEl = document.getElementById('mod-queue-selector');
+    const workspaceEl = document.getElementById('mod-workspace');
+    if (!selectorEl || !workspaceEl) return;
+
+    renderQueueLobby('mod-queue-grid', 'moderation');
+
+    if (!state.selectedModQueue) {
+      selectorEl.hidden = false;
+      workspaceEl.hidden = true;
+      return;
+    }
+
+    selectorEl.hidden = true;
+    workspaceEl.hidden = false;
+
+    const meta = getQueueMeta(state.selectedModQueue);
+    document.getElementById('mod-active-queue-title').textContent = meta?.name || 'Moderation Queue';
+    document.getElementById('mod-active-queue-desc').textContent = meta?.description || '';
+    const switchEl = document.getElementById('mod-queue-switch');
+    if (switchEl) switchEl.value = state.selectedModQueue;
+
     const listEl = document.getElementById('mod-queue-list');
     const inspectorEl = document.getElementById('mod-inspector');
+    const counterEl = document.getElementById('mod-queue-counter');
     if (!listEl || !inspectorEl) return;
 
     const items = getFilteredModeration();
+    const totalInQueue = state.moderationQueue.filter((i) => i.queueType === state.selectedModQueue).length;
+    if (counterEl) counterEl.textContent = `${totalInQueue.toLocaleString()} pending`;
+
     if (!items.some((i) => i.id === state.selectedModId)) {
       state.selectedModId = items[0]?.id || null;
     }
@@ -621,13 +1124,13 @@
       listEl.innerHTML = `
         <div class="card empty-state">
           <h3>Queue clear</h3>
-          <p>No pending moderation items match this filter.</p>
+          <p>No pending items in ${escapeHtml(meta?.name || 'this queue')} for this filter.</p>
         </div>
       `;
       inspectorEl.innerHTML = `
         <div class="empty-state">
           <h3>All caught up</h3>
-          <p>Switch filters or move to Content Tagging to continue your shift.</p>
+          <p>Switch to another queue above or upload new items to continue moderating.</p>
         </div>
       `;
       return;
@@ -656,6 +1159,27 @@
     const active = items.find((i) => i.id === state.selectedModId);
     if (!active) return;
 
+    const mediaHtml =
+      active.mediaUrls && active.mediaUrls.length > 0
+        ? `
+        <div>
+          <div class="meta-box-label" style="margin-bottom: 8px;">Attached Media (${active.mediaUrls.length})</div>
+          <div class="media-strip">
+            ${active.mediaUrls
+              .map(
+                (url, i) => `
+              <a class="media-thumb" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(url)}">
+                <img src="${escapeHtml(url)}" alt="Attachment ${i + 1}" loading="lazy" onerror="this.style.display='none'" />
+                <span class="media-thumb-caption">Media ${i + 1} &#8599;</span>
+              </a>
+            `
+              )
+              .join('')}
+          </div>
+        </div>
+      `
+        : '';
+
     inspectorEl.innerHTML = `
       <div class="inspector-head">
         <div>
@@ -681,8 +1205,9 @@
         </div>
         <div>
           <div class="meta-box-label" style="margin-bottom: 6px;">Flagged Content Excerpt</div>
-          <div class="content-excerpt">${escapeHtml(active.excerpt)}</div>
+          <div class="content-excerpt">${formatPostContent(active.excerpt)}</div>
         </div>
+        ${mediaHtml}
       </div>
       <div class="inspector-actions">
         <span style="font-size: 12px; color: var(--ink-muted);">Select an adjudication to log and advance</span>
@@ -700,11 +1225,12 @@
     if (idx === -1) return;
     const [resolved] = state.moderationQueue.splice(idx, 1);
 
+    const queueName = getQueueMeta(resolved.queueType)?.name.replace(/ Moderation$/, '') || 'Moderation';
     state.sessionModeratedDelta += 1;
     state.recentActivity.unshift({
       id: resolved.id,
       summary: resolved.title,
-      workflow: 'Moderation',
+      workflow: queueName,
       result: actionLabel,
       resultTone: tone,
       time: 'Just now',
@@ -716,12 +1242,34 @@
   }
 
   /* ========================================================================
-     Content Tagging Tab (Searchable, Paginated, Upload-Ready)
+     Content Tagging Tab (Queue Lobby + Searchable, Paginated Workspace)
      ======================================================================== */
+
+  function selectTaggingQueue(queueId) {
+    state.selectedTagQueue = queueId;
+    state.tagFilter = 'untagged';
+    state.tagSearch = '';
+    state.tagPage = 1;
+    state.selectedTagId = null;
+
+    const searchInput = document.getElementById('tag-search-input');
+    if (searchInput) searchInput.value = '';
+    document.querySelectorAll('#tag-filters .filter-chip').forEach((chip) => {
+      chip.classList.toggle('is-active', chip.dataset.filter === 'untagged');
+    });
+
+    renderTagging();
+    updateBreadcrumb();
+  }
+
+  function getQueueTaggingItems() {
+    if (!state.selectedTagQueue) return [];
+    return state.taggingQueue.filter((item) => item.queueType === state.selectedTagQueue);
+  }
 
   function getFilteredTagging() {
     const q = state.tagSearch.trim().toLowerCase();
-    return state.taggingQueue.filter((item) => {
+    return getQueueTaggingItems().filter((item) => {
       if (state.tagFilter === 'untagged' && item.isTagged) return false;
       if (state.tagFilter === 'tagged' && !item.isTagged) return false;
       if (state.tagFilter === 'UGC' && item.creatorType !== 'UGC') return false;
@@ -739,24 +1287,46 @@
   function renderDatasetBanner() {
     const banner = document.getElementById('upload-dataset-banner');
     if (!banner) return;
-    if (!state.uploadedDataset) {
+    if (!state.uploadedDataset || !state.selectedTagQueue) {
       banner.hidden = true;
       return;
     }
 
-    const total = state.taggingQueue.length;
-    const tagged = state.taggingQueue.filter((i) => i.isTagged).length;
-    const ugcCount = state.taggingQueue.filter((i) => i.creatorType === 'UGC').length;
-    const mediaItems = state.taggingQueue.filter((i) => i.mediaCount > 0).length;
+    const queueItems = getQueueTaggingItems();
+    const total = queueItems.length;
+    const tagged = queueItems.filter((i) => i.isTagged).length;
+    const ugcCount = queueItems.filter((i) => i.creatorType === 'UGC').length;
+    const mediaItems = queueItems.filter((i) => i.mediaCount > 0).length;
 
     banner.hidden = false;
     document.getElementById('dataset-file-name').textContent = state.uploadedDataset.fileName;
     document.getElementById('dataset-summary-text').textContent =
-      `${total.toLocaleString()} items · ${ugcCount.toLocaleString()} UGC · ${mediaItems.toLocaleString()} with media`;
+      `${total.toLocaleString()} in queue · ${ugcCount.toLocaleString()} UGC · ${mediaItems.toLocaleString()} with media`;
     document.getElementById('dataset-progress-label').textContent = `${tagged.toLocaleString()} / ${total.toLocaleString()} tagged`;
   }
 
   function renderTagging() {
+    const selectorEl = document.getElementById('tag-queue-selector');
+    const workspaceEl = document.getElementById('tag-workspace');
+    if (!selectorEl || !workspaceEl) return;
+
+    renderQueueLobby('tag-queue-grid', 'content-tagging');
+
+    if (!state.selectedTagQueue) {
+      selectorEl.hidden = false;
+      workspaceEl.hidden = true;
+      return;
+    }
+
+    selectorEl.hidden = true;
+    workspaceEl.hidden = false;
+
+    const meta = getQueueMeta(state.selectedTagQueue);
+    document.getElementById('tag-active-queue-title').textContent = meta?.name || 'Content Tagging';
+    document.getElementById('tag-active-queue-desc').textContent = meta?.description || '';
+    const switchEl = document.getElementById('tag-queue-switch');
+    if (switchEl) switchEl.value = state.selectedTagQueue;
+
     const listEl = document.getElementById('tag-queue-list');
     const inspectorEl = document.getElementById('tag-inspector');
     const paginationEl = document.getElementById('tag-pagination');
@@ -793,13 +1363,13 @@
       listEl.innerHTML = `
         <div class="card empty-state">
           <h3>No matching items</h3>
-          <p>Try switching filters, clearing search, or uploading a new spreadsheet batch.</p>
+          <p>No items match this filter in ${escapeHtml(meta?.name || 'this queue')}.</p>
         </div>
       `;
       inspectorEl.innerHTML = `
         <div class="empty-state">
           <h3>Nothing selected</h3>
-          <p>Upload an .xlsx or .csv dataset or select another filter to inspect items.</p>
+          <p>Switch filters, select another queue, or upload an .xlsx / .csv batch.</p>
         </div>
       `;
       return;
@@ -814,6 +1384,7 @@
             : 'pill-neutral';
         const badgeText = item.isTagged ? 'Tagged' : item.creatorType;
         const mediaText = item.mediaCount > 0 ? ` · ${item.mediaCount} media` : '';
+        const tagLabel = item.selectedTags.length === 1 ? 'tag' : 'tags';
         return `
         <button class="queue-item ${item.id === state.selectedTagId ? 'is-selected' : ''}" data-tag-id="${escapeHtml(item.id)}" type="button">
           <div class="queue-item-top">
@@ -822,7 +1393,7 @@
           </div>
           <div class="queue-item-title">${escapeHtml(item.title)}</div>
           <div class="queue-item-meta">
-            <span>${item.selectedTags.length} tags · L${item.contentLevel}${mediaText}</span>
+            <span>${item.selectedTags.length} ${tagLabel} · L${item.contentLevel}${mediaText}</span>
             <span class="mono">${escapeHtml(item.createdBy)}</span>
           </div>
         </button>
@@ -860,6 +1431,8 @@
       ? `<a class="post-link-btn" href="${escapeHtml(active.postUrl)}" target="_blank" rel="noopener noreferrer">Open Original Post &#8599;</a>`
       : '';
 
+    const activeTagWord = active.selectedTags.length === 1 ? 'Tag' : 'Tags';
+
     inspectorEl.innerHTML = `
       <div class="inspector-head">
         <div>
@@ -868,7 +1441,7 @@
         </div>
         <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
           ${postLinkHtml}
-          <span class="pill ${active.isTagged ? 'pill-success' : 'pill-info'}">${active.isTagged ? 'Tagged' : `${active.selectedTags.length} Tags Active`}</span>
+          <span class="pill ${active.isTagged ? 'pill-success' : 'pill-info'}">${active.isTagged ? 'Tagged' : `${active.selectedTags.length} ${activeTagWord} Active`}</span>
         </div>
       </div>
       <div class="inspector-body">
@@ -979,11 +1552,12 @@
     item.remarks = 'Tagged - Analyst';
 
     if (!wasAlreadyTagged) {
+      const queueName = getQueueMeta(item.queueType)?.name.replace(/ Moderation$/, '') || 'Tagging';
       state.sessionTaggedDelta += 1;
       state.recentActivity.unshift({
         id: item.id,
         summary: item.title,
-        workflow: 'Tagging',
+        workflow: queueName,
         result: `${item.selectedTags.length} tags · L${item.contentLevel}`,
         resultTone: 'info',
         time: 'Just now',
@@ -992,7 +1566,6 @@
 
     showToast(`Saved ${item.selectedTags.length} tags for ${item.id}`);
 
-    // Advance selection to next untagged item in filtered view
     const nextFiltered = getFilteredTagging();
     if (nextFiltered.length > 0 && !nextFiltered.some((i) => i.id === state.selectedTagId)) {
       state.selectedTagId = nextFiltered[0].id;
@@ -1003,13 +1576,15 @@
   }
 
   function exportTaggingCsv() {
-    if (state.taggingQueue.length === 0) {
-      showToast('No items available to export.');
+    const itemsToExport = state.selectedTagQueue ? getQueueTaggingItems() : state.taggingQueue;
+    if (itemsToExport.length === 0) {
+      showToast('No items available in this queue to export.');
       return;
     }
 
     const headers = [
       'id',
+      'queue_type',
       'title',
       'content',
       'media_count',
@@ -1027,8 +1602,9 @@
       'tagging_status',
     ];
 
-    const rows = state.taggingQueue.map((item) => ({
+    const rows = itemsToExport.map((item) => ({
       id: item.id,
+      queue_type: getQueueMeta(item.queueType)?.name || item.queueType,
       title: item.rawTitle || '',
       content: item.excerpt,
       media_count: item.mediaCount,
@@ -1050,9 +1626,10 @@
     const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
+    const queueSlug = state.selectedTagQueue || 'all_queues';
     const baseName = state.uploadedDataset
       ? state.uploadedDataset.fileName.replace(/\.(xlsx|csv)$/i, '')
-      : 'veritas_tagging_export';
+      : `veritas_${queueSlug}`;
     a.href = url;
     a.download = `${baseName}_tagged.csv`;
     document.body.appendChild(a);
@@ -1063,13 +1640,25 @@
   }
 
   /* ========================================================================
-     Upload Modal Workflow
+     Upload Modal Workflow (Supports Target Workflow + Target Queue)
      ======================================================================== */
 
-  function openUploadModal() {
+  function openUploadModal(presetWorkflow = null, presetQueue = null) {
     const modal = document.getElementById('upload-modal');
     if (!modal) return;
     resetUploadModalState();
+
+    const wfEl = document.getElementById('upload-target-workflow');
+    const qEl = document.getElementById('upload-target-queue');
+
+    const defaultWf =
+      presetWorkflow || (state.activeTab === 'moderation' ? 'moderation' : 'content-tagging');
+    if (wfEl) wfEl.value = defaultWf;
+
+    const activeQueueForTab =
+      defaultWf === 'moderation' ? state.selectedModQueue : state.selectedTagQueue;
+    if (qEl) qEl.value = presetQueue || activeQueueForTab || 'auto';
+
     modal.hidden = false;
   }
 
@@ -1100,33 +1689,20 @@
     const errEl = document.getElementById('upload-error');
     const prevEl = document.getElementById('upload-preview');
     const confirmBtn = document.getElementById('confirm-upload-btn');
+    const targetQueue = document.getElementById('upload-target-queue')?.value || 'auto';
 
     errEl.hidden = true;
     prevEl.hidden = true;
     confirmBtn.disabled = true;
 
     try {
-      const result = await window.VeritasImporter.parseUploadedFile(file);
+      const result = await window.VeritasImporter.parseUploadedFile(file, { targetQueue });
       if (result.items.length === 0) {
         throw new Error('The uploaded file contains no data rows.');
       }
 
-      state.pendingUpload = result;
-      const ugcCount = result.items.filter((i) => i.creatorType === 'UGC').length;
-      const writerCount = result.items.filter((i) => i.creatorType === 'Content Writer').length;
-      const mediaCount = result.items.filter((i) => i.mediaCount > 0).length;
-
-      document.getElementById('preview-file-name').textContent = result.fileName;
-      document.getElementById('preview-row-badge').textContent = `${result.items.length.toLocaleString()} rows`;
-      document.getElementById('preview-file-stats').textContent =
-        `${ugcCount.toLocaleString()} UGC · ${writerCount.toLocaleString()} Content Writer · ${mediaCount.toLocaleString()} with media`;
-
-      const colsEl = document.getElementById('preview-columns');
-      colsEl.innerHTML = result.headers
-        .slice(0, 16)
-        .map((h) => `<span class="preview-col-pill">${escapeHtml(h)}</span>`)
-        .join('');
-
+      state.pendingUpload = { ...result, file };
+      renderUploadPreview();
       prevEl.hidden = false;
       confirmBtn.disabled = false;
     } catch (err) {
@@ -1136,53 +1712,169 @@
     }
   }
 
+  function renderUploadPreview() {
+    if (!state.pendingUpload) return;
+    const { fileName, headers, items } = state.pendingUpload;
+    const targetQueue = document.getElementById('upload-target-queue')?.value || 'auto';
+
+    const effectiveItems = items.map((item) => ({
+      ...item,
+      queueType:
+        targetQueue !== 'auto'
+          ? targetQueue
+          : window.VeritasImporter.inferQueueType(
+              item.raw?.queue_type || item.raw?.queue || item.raw?.moderation_queue || '',
+              item.mediaUrls,
+              item.mediaCount
+            ),
+    }));
+    state.pendingUpload.items = effectiveItems;
+
+    const queueCounts = {};
+    effectiveItems.forEach((i) => {
+      queueCounts[i.queueType] = (queueCounts[i.queueType] || 0) + 1;
+    });
+    const queueSummary = Object.entries(queueCounts)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 3)
+      .map(([qId, cnt]) => `${getQueueMeta(qId)?.name.replace(/ Moderation$/, '') || qId}: ${cnt.toLocaleString()}`)
+      .join(' · ');
+
+    document.getElementById('preview-file-name').textContent = fileName;
+    document.getElementById('preview-row-badge').textContent = `${effectiveItems.length.toLocaleString()} rows`;
+    document.getElementById('preview-file-stats').textContent = queueSummary;
+
+    const colsEl = document.getElementById('preview-columns');
+    colsEl.innerHTML = headers
+      .slice(0, 16)
+      .map((h) => `<span class="preview-col-pill">${escapeHtml(h)}</span>`)
+      .join('');
+  }
+
+  function toModerationItem(tagItem) {
+    const sev = tagItem.contentLevel >= 4 ? 'high' : tagItem.contentLevel >= 2 ? 'medium' : 'low';
+    return {
+      id: tagItem.id,
+      queueType: tagItem.queueType,
+      title: tagItem.title,
+      severity: sev,
+      policy: tagItem.remarks || 'Uploaded Queue Review',
+      source: `${tagItem.creatorType} · ${tagItem.createdBy}`,
+      confidence: `Level ${tagItem.contentLevel}`,
+      sla: getQueueMeta(tagItem.queueType)?.slaTarget || '15m SLA',
+      excerpt: tagItem.excerpt,
+      mediaUrls: tagItem.mediaUrls || [],
+    };
+  }
+
   function confirmDatasetImport() {
     if (!state.pendingUpload) return;
     const modeInput = document.querySelector('input[name="import-mode"]:checked');
     const mode = modeInput ? modeInput.value : 'replace';
+    const workflow = document.getElementById('upload-target-workflow')?.value || 'content-tagging';
+    const targetQueue = document.getElementById('upload-target-queue')?.value || 'auto';
     const { fileName, headers, items } = state.pendingUpload;
 
-    if (mode === 'replace') {
-      state.taggingQueue = items;
-    } else {
-      const existingIds = new Set(state.taggingQueue.map((i) => i.id));
-      const fresh = items.filter((i) => !existingIds.has(i.id));
-      state.taggingQueue = [...fresh, ...state.taggingQueue];
-    }
-
-    state.uploadedDataset = {
-      fileName,
-      totalRows: state.taggingQueue.length,
-      headers,
-    };
-
-    state.tagFilter = 'untagged';
-    state.tagSearch = '';
-    state.tagPage = 1;
-    state.selectedTagId = state.taggingQueue[0]?.id || null;
-
-    const searchInput = document.getElementById('tag-search-input');
-    if (searchInput) searchInput.value = '';
-    document.querySelectorAll('#tag-filters .filter-chip').forEach((chip) => {
-      chip.classList.toggle('is-active', chip.dataset.filter === 'untagged');
+    // Pick dominant queue to open after import
+    const counts = {};
+    items.forEach((i) => {
+      counts[i.queueType] = (counts[i.queueType] || 0) + 1;
     });
+    const primaryQueue =
+      targetQueue !== 'auto'
+        ? targetQueue
+        : Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0] || 'dynamic-text';
 
-    closeUploadModal();
-    switchTab('content-tagging');
-    renderTagging();
-    renderDashboard();
-    showToast(`Imported ${items.length.toLocaleString()} items from ${fileName}`);
+    if (workflow === 'moderation') {
+      const modItems = items.map(toModerationItem);
+      if (mode === 'replace') {
+        const affectedQueues = new Set(modItems.map((i) => i.queueType));
+        state.moderationQueue = [
+          ...modItems,
+          ...state.moderationQueue.filter((i) => !affectedQueues.has(i.queueType)),
+        ];
+      } else {
+        const existingIds = new Set(state.moderationQueue.map((i) => i.id));
+        const fresh = modItems.filter((i) => !existingIds.has(i.id));
+        state.moderationQueue = [...fresh, ...state.moderationQueue];
+      }
+      closeUploadModal();
+      switchTab('moderation');
+      selectModerationQueue(primaryQueue);
+      renderDashboard();
+      showToast(`Imported ${items.length.toLocaleString()} items into Moderation`);
+    } else {
+      if (mode === 'replace') {
+        const affectedQueues = new Set(items.map((i) => i.queueType));
+        state.taggingQueue = [
+          ...items,
+          ...state.taggingQueue.filter((i) => !affectedQueues.has(i.queueType)),
+        ];
+      } else {
+        const existingIds = new Set(state.taggingQueue.map((i) => i.id));
+        const fresh = items.filter((i) => !existingIds.has(i.id));
+        state.taggingQueue = [...fresh, ...state.taggingQueue];
+      }
+
+      state.uploadedDataset = {
+        fileName,
+        totalRows: state.taggingQueue.length,
+        headers,
+      };
+
+      closeUploadModal();
+      switchTab('content-tagging');
+      selectTaggingQueue(primaryQueue);
+      renderDashboard();
+      showToast(`Imported ${items.length.toLocaleString()} items from ${fileName}`);
+    }
   }
 
   /* ========================================================================
-     Quality Assurance Tab
+     Quality Assurance Tab (Queue Lobby + Per-Queue Audit Workspace)
      ======================================================================== */
 
-  function renderQA() {
-    const tbody = document.getElementById('qa-audit-body');
-    if (!tbody) return;
+  function selectQaQueue(queueId) {
+    state.selectedQaQueue = queueId;
+    renderQA();
+    updateBreadcrumb();
+  }
 
-    const openCount = state.qaAudits.filter((a) => !a.acknowledged).length;
+  function renderQA() {
+    const selectorEl = document.getElementById('qa-queue-selector');
+    const workspaceEl = document.getElementById('qa-workspace');
+    if (!selectorEl || !workspaceEl) return;
+
+    renderQueueLobby('qa-queue-grid', 'quality-assurance');
+    renderBadgesAndQuota();
+
+    if (!state.selectedQaQueue) {
+      selectorEl.hidden = false;
+      workspaceEl.hidden = true;
+      return;
+    }
+
+    selectorEl.hidden = true;
+    workspaceEl.hidden = false;
+
+    const meta = getQueueMeta(state.selectedQaQueue);
+    document.getElementById('qa-active-queue-title').textContent = meta?.name || 'Quality Assurance';
+    document.getElementById('qa-active-queue-desc').textContent = meta?.description || '';
+    const switchEl = document.getElementById('qa-queue-switch');
+    if (switchEl) switchEl.value = state.selectedQaQueue;
+
+    const audits = state.qaAudits.filter((a) => a.queueType === state.selectedQaQueue);
+    const total = audits.length;
+    const matches = audits.filter((a) => a.status === 'Match').length;
+    const openCount = audits.filter((a) => !a.acknowledged).length;
+    const agreement = total > 0 ? `${Math.round((matches / total) * 1000) / 10}%` : '—';
+
+    document.getElementById('qa-kpi-agreement').textContent = agreement;
+    document.getElementById('qa-kpi-agreement-foot').textContent =
+      total > 0 ? `${matches} of ${total} audited samples matched` : 'No samples audited yet';
+    document.getElementById('qa-kpi-total').textContent = String(total);
+    document.getElementById('qa-kpi-matches').textContent = String(matches);
+
     const openEl = document.getElementById('qa-open-count');
     const openBadge = document.getElementById('qa-open-count-badge');
     if (openEl) openEl.textContent = String(openCount);
@@ -1191,7 +1883,26 @@
       openBadge.className = `kpi-delta ${openCount === 0 ? 'is-up' : 'is-neutral'}`;
     }
 
-    tbody.innerHTML = state.qaAudits
+    const subtitleEl = document.getElementById('qa-audit-log-subtitle');
+    if (subtitleEl) {
+      subtitleEl.textContent = `Audited samples and calibration notes for ${meta?.name || 'this queue'}`;
+    }
+
+    const tbody = document.getElementById('qa-audit-body');
+    if (!tbody) return;
+
+    if (audits.length === 0) {
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="6" style="text-align: center; color: var(--ink-muted); padding: 28px;">
+            No QA audits recorded for ${escapeHtml(meta?.name || 'this queue')} yet.
+          </td>
+        </tr>
+      `;
+      return;
+    }
+
+    tbody.innerHTML = audits
       .map((audit) => {
         const pillClass = audit.status === 'Match' ? 'pill-success' : 'pill-warning';
         const actionHtml = !audit.acknowledged
@@ -1212,8 +1923,6 @@
         `;
       })
       .join('');
-
-    renderBadgesAndQuota();
   }
 
   function acknowledgeQA(auditId) {
@@ -1232,6 +1941,45 @@
     // Sidebar tab navigation
     document.querySelectorAll('.nav-item').forEach((btn) => {
       btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+
+    // Queue lobby card clicks (delegated for all 3 tabs)
+    document.addEventListener('click', (e) => {
+      const card = e.target.closest('[data-select-queue]');
+      if (!card) return;
+      const queueId = card.dataset.selectQueue;
+      const tabKind = card.dataset.queueTab;
+      if (tabKind === 'moderation') selectModerationQueue(queueId);
+      else if (tabKind === 'content-tagging') selectTaggingQueue(queueId);
+      else if (tabKind === 'quality-assurance') selectQaQueue(queueId);
+    });
+
+    // Back-to-queues buttons
+    document.getElementById('mod-back-to-queues')?.addEventListener('click', () => {
+      state.selectedModQueue = null;
+      renderModeration();
+      updateBreadcrumb();
+    });
+    document.getElementById('tag-back-to-queues')?.addEventListener('click', () => {
+      state.selectedTagQueue = null;
+      renderTagging();
+      updateBreadcrumb();
+    });
+    document.getElementById('qa-back-to-queues')?.addEventListener('click', () => {
+      state.selectedQaQueue = null;
+      renderQA();
+      updateBreadcrumb();
+    });
+
+    // Inline queue switch dropdowns
+    document.getElementById('mod-queue-switch')?.addEventListener('change', (e) => {
+      selectModerationQueue(e.target.value);
+    });
+    document.getElementById('tag-queue-switch')?.addEventListener('change', (e) => {
+      selectTaggingQueue(e.target.value);
+    });
+    document.getElementById('qa-queue-switch')?.addEventListener('change', (e) => {
+      selectQaQueue(e.target.value);
     });
 
     // Mobile drawer
@@ -1264,11 +2012,7 @@
 
     // Quick jumps & hero actions
     document.getElementById('quick-review-btn')?.addEventListener('click', () => {
-      if (state.moderationQueue.length > 0) {
-        switchTab('moderation');
-      } else {
-        switchTab('content-tagging');
-      }
+      switchTab('moderation');
     });
     document.getElementById('hero-open-moderation')?.addEventListener('click', () => switchTab('moderation'));
     document.getElementById('hero-open-tagging')?.addEventListener('click', () => switchTab('content-tagging'));
@@ -1278,12 +2022,24 @@
     });
 
     // Upload modal triggers & interactions
-    document.getElementById('topbar-upload-btn')?.addEventListener('click', openUploadModal);
-    document.getElementById('open-upload-modal-btn')?.addEventListener('click', openUploadModal);
+    document.getElementById('topbar-upload-btn')?.addEventListener('click', () => openUploadModal());
+    document.getElementById('open-upload-modal-btn')?.addEventListener('click', () =>
+      openUploadModal('content-tagging', state.selectedTagQueue)
+    );
+    document.getElementById('tag-lobby-upload-btn')?.addEventListener('click', () =>
+      openUploadModal('content-tagging', 'auto')
+    );
+    document.getElementById('mod-lobby-upload-btn')?.addEventListener('click', () =>
+      openUploadModal('moderation', 'auto')
+    );
     document.getElementById('close-upload-modal-btn')?.addEventListener('click', closeUploadModal);
     document.getElementById('cancel-upload-btn')?.addEventListener('click', closeUploadModal);
     document.getElementById('confirm-upload-btn')?.addEventListener('click', confirmDatasetImport);
     document.getElementById('export-tagged-btn')?.addEventListener('click', exportTaggingCsv);
+
+    document.getElementById('upload-target-queue')?.addEventListener('change', () => {
+      if (state.pendingUpload) renderUploadPreview();
+    });
 
     document.getElementById('upload-modal')?.addEventListener('click', (e) => {
       if (e.target.id === 'upload-modal') closeUploadModal();
@@ -1417,11 +2173,13 @@
   }
 
   function init() {
+    populateQueueSelects();
     bindEvents();
     renderDashboard();
     renderModeration();
     renderTagging();
     renderQA();
+    updateBreadcrumb();
   }
 
   document.addEventListener('DOMContentLoaded', init);

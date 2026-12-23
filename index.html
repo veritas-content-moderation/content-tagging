@@ -145,6 +145,8 @@
             <span>Veritas</span>
             <span aria-hidden="true">/</span>
             <span id="topbar-section-name" class="breadcrumb-current">Dashboard</span>
+            <span id="topbar-queue-sep" aria-hidden="true" hidden>/</span>
+            <span id="topbar-queue-name" class="breadcrumb-queue" hidden></span>
           </div>
         </div>
 
@@ -362,22 +364,57 @@
              TAB 2: MODERATION
              ================================================================ -->
         <section id="panel-moderation" class="tab-panel" role="tabpanel" aria-labelledby="nav-moderation">
-          <div class="section-header">
-            <div>
-              <h2>Moderation Queue</h2>
-              <p>Review flagged submissions against community safety and policy guidelines.</p>
+          <!-- Queue Selection Lobby (Default View) -->
+          <div id="mod-queue-selector" class="queue-lobby">
+            <div class="section-header">
+              <div>
+                <h2>Select a Moderation Queue</h2>
+                <p>Choose the content queue you want to moderate. Tasks load once you enter a queue.</p>
+              </div>
+              <div class="section-actions">
+                <button id="mod-lobby-upload-btn" class="btn btn-secondary" type="button">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                    <polyline points="17 8 12 3 7 8" />
+                    <line x1="12" y1="3" x2="12" y2="15" />
+                  </svg>
+                  <span>Upload Queue Data</span>
+                </button>
+              </div>
             </div>
-            <div id="mod-filters" class="filter-bar" role="group" aria-label="Filter moderation queue">
-              <button class="filter-chip is-active" data-filter="all" type="button">All Pending</button>
-              <button class="filter-chip" data-filter="high" type="button">High Severity</button>
-              <button class="filter-chip" data-filter="medium" type="button">Medium</button>
-              <button class="filter-chip" data-filter="low" type="button">Low</button>
-            </div>
+            <div id="mod-queue-grid" class="queue-picker-grid" aria-label="Available moderation queues"></div>
           </div>
 
-          <div class="workspace-split">
-            <div id="mod-queue-list" class="queue-list" aria-label="Pending moderation items"></div>
-            <div id="mod-inspector" class="inspector-card" aria-live="polite"></div>
+          <!-- Active Queue Workspace (Shown After Selecting a Queue) -->
+          <div id="mod-workspace" class="queue-workspace" hidden>
+            <div class="active-queue-bar">
+              <div class="active-queue-left">
+                <button id="mod-back-to-queues" class="btn btn-secondary btn-sm" type="button">&larr; All Queues</button>
+                <div class="active-queue-meta">
+                  <h2 id="mod-active-queue-title" class="active-queue-title">Moderation Queue</h2>
+                  <p id="mod-active-queue-desc" class="active-queue-desc"></p>
+                </div>
+              </div>
+              <div class="active-queue-right">
+                <label class="queue-switch-label" for="mod-queue-switch">Switch queue</label>
+                <select id="mod-queue-switch" class="queue-select" aria-label="Switch moderation queue"></select>
+              </div>
+            </div>
+
+            <div class="workspace-toolbar">
+              <div id="mod-filters" class="filter-bar" role="group" aria-label="Filter moderation queue">
+                <button class="filter-chip is-active" data-filter="all" type="button">All Pending</button>
+                <button class="filter-chip" data-filter="high" type="button">High Severity</button>
+                <button class="filter-chip" data-filter="medium" type="button">Medium</button>
+                <button class="filter-chip" data-filter="low" type="button">Low</button>
+              </div>
+              <span id="mod-queue-counter" class="mono queue-counter-pill">0 pending</span>
+            </div>
+
+            <div class="workspace-split">
+              <div id="mod-queue-list" class="queue-list" aria-label="Pending moderation items"></div>
+              <div id="mod-inspector" class="inspector-card" aria-live="polite"></div>
+            </div>
           </div>
         </section>
 
@@ -385,74 +422,103 @@
              TAB 3: CONTENT TAGGING
              ================================================================ -->
         <section id="panel-content-tagging" class="tab-panel" role="tabpanel" aria-labelledby="nav-content-tagging">
-          <div class="section-header">
-            <div>
-              <h2>Content Tagging</h2>
-              <p>Upload spreadsheet batches (.xlsx / .csv), inspect media and post context, and apply taxonomy tags.</p>
-            </div>
-            <div class="section-actions">
-              <button id="open-upload-modal-btn" class="btn btn-primary" type="button">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                  <polyline points="17 8 12 3 7 8" />
-                  <line x1="12" y1="3" x2="12" y2="15" />
-                </svg>
-                <span>Upload Data (.xlsx / .csv)</span>
-              </button>
-              <button id="export-tagged-btn" class="btn btn-secondary" type="button">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                  <polyline points="7 10 12 15 17 10" />
-                  <line x1="12" y1="15" x2="12" y2="3" />
-                </svg>
-                <span>Export CSV</span>
-              </button>
-            </div>
-          </div>
-
-          <!-- Active Uploaded Dataset Banner -->
-          <div id="upload-dataset-banner" class="dataset-banner" hidden>
-            <div class="dataset-banner-info">
-              <span class="pill pill-info">Active Batch</span>
-              <strong id="dataset-file-name" class="mono"></strong>
-              <span id="dataset-summary-text" class="dataset-banner-meta"></span>
-            </div>
-            <div class="dataset-banner-progress">
-              <span id="dataset-progress-label" class="mono">0 / 0 tagged</span>
-            </div>
-          </div>
-
-          <!-- Tagging Toolbar: Filters + Search -->
-          <div class="tagging-toolbar">
-            <div id="tag-filters" class="filter-bar" role="group" aria-label="Filter content tagging queue">
-              <button class="filter-chip is-active" data-filter="untagged" type="button">Untagged</button>
-              <button class="filter-chip" data-filter="all" type="button">All Items</button>
-              <button class="filter-chip" data-filter="UGC" type="button">UGC</button>
-              <button class="filter-chip" data-filter="Content Writer" type="button">Content Writer</button>
-              <button class="filter-chip" data-filter="has-media" type="button">Has Media</button>
-              <button class="filter-chip" data-filter="tagged" type="button">Tagged</button>
-            </div>
-            <div class="search-box">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="11" cy="11" r="8" />
-                <line x1="21" y1="21" x2="16.65" y2="16.65" />
-              </svg>
-              <input id="tag-search-input" class="search-input" type="search" placeholder="Search ID, title, content, creator, or tag…" aria-label="Search tagging queue" />
-            </div>
-          </div>
-
-          <div class="workspace-split">
-            <div class="queue-column">
-              <div id="tag-queue-list" class="queue-list" aria-label="Content tagging items"></div>
-              <div id="tag-pagination" class="pagination-bar" hidden>
-                <span id="tag-page-info" class="mono pagination-info"></span>
-                <div class="pagination-btns">
-                  <button id="tag-prev-page" class="btn btn-secondary btn-sm" type="button">Prev</button>
-                  <button id="tag-next-page" class="btn btn-secondary btn-sm" type="button">Next</button>
-                </div>
+          <!-- Queue Selection Lobby (Default View) -->
+          <div id="tag-queue-selector" class="queue-lobby">
+            <div class="section-header">
+              <div>
+                <h2>Select a Content Tagging Queue</h2>
+                <p>Choose a queue type to open its tagging tasks, or upload a spreadsheet batch (.xlsx / .csv).</p>
+              </div>
+              <div class="section-actions">
+                <button id="tag-lobby-upload-btn" class="btn btn-primary" type="button">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                    <polyline points="17 8 12 3 7 8" />
+                    <line x1="12" y1="3" x2="12" y2="15" />
+                  </svg>
+                  <span>Upload Data (.xlsx / .csv)</span>
+                </button>
               </div>
             </div>
-            <div id="tag-inspector" class="inspector-card" aria-live="polite"></div>
+            <div id="tag-queue-grid" class="queue-picker-grid" aria-label="Available content tagging queues"></div>
+          </div>
+
+          <!-- Active Queue Workspace (Shown After Selecting a Queue) -->
+          <div id="tag-workspace" class="queue-workspace" hidden>
+            <div class="active-queue-bar">
+              <div class="active-queue-left">
+                <button id="tag-back-to-queues" class="btn btn-secondary btn-sm" type="button">&larr; All Queues</button>
+                <div class="active-queue-meta">
+                  <h2 id="tag-active-queue-title" class="active-queue-title">Content Tagging</h2>
+                  <p id="tag-active-queue-desc" class="active-queue-desc"></p>
+                </div>
+              </div>
+              <div class="active-queue-right">
+                <label class="queue-switch-label" for="tag-queue-switch">Switch queue</label>
+                <select id="tag-queue-switch" class="queue-select" aria-label="Switch content tagging queue"></select>
+                <button id="open-upload-modal-btn" class="btn btn-primary btn-sm" type="button">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                    <polyline points="17 8 12 3 7 8" />
+                    <line x1="12" y1="3" x2="12" y2="15" />
+                  </svg>
+                  <span>Upload</span>
+                </button>
+                <button id="export-tagged-btn" class="btn btn-secondary btn-sm" type="button">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                    <polyline points="7 10 12 15 17 10" />
+                    <line x1="12" y1="15" x2="12" y2="3" />
+                  </svg>
+                  <span>Export CSV</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Active Uploaded Dataset Banner -->
+            <div id="upload-dataset-banner" class="dataset-banner" hidden>
+              <div class="dataset-banner-info">
+                <span class="pill pill-info">Active Batch</span>
+                <strong id="dataset-file-name" class="mono"></strong>
+                <span id="dataset-summary-text" class="dataset-banner-meta"></span>
+              </div>
+              <div class="dataset-banner-progress">
+                <span id="dataset-progress-label" class="mono">0 / 0 tagged</span>
+              </div>
+            </div>
+
+            <!-- Tagging Toolbar: Filters + Search -->
+            <div class="tagging-toolbar">
+              <div id="tag-filters" class="filter-bar" role="group" aria-label="Filter content tagging queue">
+                <button class="filter-chip is-active" data-filter="untagged" type="button">Untagged</button>
+                <button class="filter-chip" data-filter="all" type="button">All Items</button>
+                <button class="filter-chip" data-filter="UGC" type="button">UGC</button>
+                <button class="filter-chip" data-filter="Content Writer" type="button">Content Writer</button>
+                <button class="filter-chip" data-filter="has-media" type="button">Has Media</button>
+                <button class="filter-chip" data-filter="tagged" type="button">Tagged</button>
+              </div>
+              <div class="search-box">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="11" cy="11" r="8" />
+                  <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                </svg>
+                <input id="tag-search-input" class="search-input" type="search" placeholder="Search ID, title, content, creator, or tag…" aria-label="Search tagging queue" />
+              </div>
+            </div>
+
+            <div class="workspace-split">
+              <div class="queue-column">
+                <div id="tag-queue-list" class="queue-list" aria-label="Content tagging items"></div>
+                <div id="tag-pagination" class="pagination-bar" hidden>
+                  <span id="tag-page-info" class="mono pagination-info"></span>
+                  <div class="pagination-btns">
+                    <button id="tag-prev-page" class="btn btn-secondary btn-sm" type="button">Prev</button>
+                    <button id="tag-next-page" class="btn btn-secondary btn-sm" type="button">Next</button>
+                  </div>
+                </div>
+              </div>
+              <div id="tag-inspector" class="inspector-card" aria-live="polite"></div>
+            </div>
           </div>
         </section>
 
@@ -460,82 +526,103 @@
              TAB 4: QUALITY ASSURANCE
              ================================================================ -->
         <section id="panel-quality-assurance" class="tab-panel" role="tabpanel" aria-labelledby="nav-quality-assurance">
-          <div class="section-header">
-            <div>
-              <h2>Quality Assurance</h2>
-              <p>Track audit agreement, inter-rater calibration, and reviewer feedback.</p>
-            </div>
-          </div>
-
-          <div class="kpi-grid" style="margin-bottom: 22px;">
-            <article class="kpi-card">
-              <div class="kpi-top">
-                <span class="kpi-label">Overall Agreement</span>
-                <span class="kpi-delta is-up">Target 96%</span>
-              </div>
-              <div class="kpi-main">
-                <span class="kpi-value tabular">98.4%</span>
-              </div>
-              <div class="kpi-foot">Top 5% of Trust &amp; Safety pod</div>
-            </article>
-
-            <article class="kpi-card">
-              <div class="kpi-top">
-                <span class="kpi-label">Moderation Precision</span>
-                <span class="kpi-delta is-up">+0.9%</span>
-              </div>
-              <div class="kpi-main">
-                <span class="kpi-value tabular">98.9%</span>
-              </div>
-              <div class="kpi-foot">18 of 19 audited decisions matched</div>
-            </article>
-
-            <article class="kpi-card">
-              <div class="kpi-top">
-                <span class="kpi-label">Tagging F1 Score</span>
-                <span class="kpi-delta is-up">+0.4%</span>
-              </div>
-              <div class="kpi-main">
-                <span class="kpi-value tabular">97.6%</span>
-              </div>
-              <div class="kpi-foot">13 audited taxonomy assets</div>
-            </article>
-
-            <article class="kpi-card">
-              <div class="kpi-top">
-                <span class="kpi-label">Calibration Notes</span>
-                <span id="qa-open-count-badge" class="kpi-delta is-neutral">1 open</span>
-              </div>
-              <div class="kpi-main">
-                <span id="qa-open-count" class="kpi-value tabular">1</span>
-              </div>
-              <div class="kpi-foot">Acknowledge after reviewing feedback</div>
-            </article>
-          </div>
-
-          <section class="card" aria-labelledby="qa-audit-log-title">
-            <div class="card-header">
+          <!-- Queue Selection Lobby (Default View) -->
+          <div id="qa-queue-selector" class="queue-lobby">
+            <div class="section-header">
               <div>
-                <h2 id="qa-audit-log-title" class="card-title">Recent QA Audits</h2>
-                <p class="card-subtitle">Comparison of your original action against QA lead adjudication</p>
+                <h2>Select a Quality Assurance Queue</h2>
+                <p>Pick a moderation queue to review audited decisions, accuracy metrics, and calibration notes.</p>
               </div>
             </div>
-            <div class="table-wrap">
-              <table class="data-table">
-                <thead>
-                  <tr>
-                    <th>Audit ID</th>
-                    <th>Workflow</th>
-                    <th>Your Decision</th>
-                    <th>QA Verdict</th>
-                    <th>Status</th>
-                    <th>Notes &amp; Action</th>
-                  </tr>
-                </thead>
-                <tbody id="qa-audit-body"></tbody>
-              </table>
+            <div id="qa-queue-grid" class="queue-picker-grid" aria-label="Available quality assurance queues"></div>
+          </div>
+
+          <!-- Active Queue Workspace (Shown After Selecting a Queue) -->
+          <div id="qa-workspace" class="queue-workspace" hidden>
+            <div class="active-queue-bar">
+              <div class="active-queue-left">
+                <button id="qa-back-to-queues" class="btn btn-secondary btn-sm" type="button">&larr; All Queues</button>
+                <div class="active-queue-meta">
+                  <h2 id="qa-active-queue-title" class="active-queue-title">Quality Assurance</h2>
+                  <p id="qa-active-queue-desc" class="active-queue-desc"></p>
+                </div>
+              </div>
+              <div class="active-queue-right">
+                <label class="queue-switch-label" for="qa-queue-switch">Switch queue</label>
+                <select id="qa-queue-switch" class="queue-select" aria-label="Switch QA queue"></select>
+              </div>
             </div>
-          </section>
+
+            <div class="kpi-grid" style="margin-bottom: 22px;">
+              <article class="kpi-card">
+                <div class="kpi-top">
+                  <span class="kpi-label">Queue Agreement</span>
+                  <span class="kpi-delta is-up">Target 96%</span>
+                </div>
+                <div class="kpi-main">
+                  <span id="qa-kpi-agreement" class="kpi-value tabular">—</span>
+                </div>
+                <div id="qa-kpi-agreement-foot" class="kpi-foot">Based on audited samples</div>
+              </article>
+
+              <article class="kpi-card">
+                <div class="kpi-top">
+                  <span class="kpi-label">Audited Samples</span>
+                  <span class="kpi-delta is-neutral">This Queue</span>
+                </div>
+                <div class="kpi-main">
+                  <span id="qa-kpi-total" class="kpi-value tabular">0</span>
+                </div>
+                <div class="kpi-foot">Moderation &amp; tagging audits</div>
+              </article>
+
+              <article class="kpi-card">
+                <div class="kpi-top">
+                  <span class="kpi-label">Exact Matches</span>
+                  <span class="kpi-delta is-up">Aligned</span>
+                </div>
+                <div class="kpi-main">
+                  <span id="qa-kpi-matches" class="kpi-value tabular">0</span>
+                </div>
+                <div class="kpi-foot">Matched QA lead adjudication</div>
+              </article>
+
+              <article class="kpi-card">
+                <div class="kpi-top">
+                  <span class="kpi-label">Calibration Notes</span>
+                  <span id="qa-open-count-badge" class="kpi-delta is-neutral">0 open</span>
+                </div>
+                <div class="kpi-main">
+                  <span id="qa-open-count" class="kpi-value tabular">0</span>
+                </div>
+                <div class="kpi-foot">Acknowledge after reviewing feedback</div>
+              </article>
+            </div>
+
+            <section class="card" aria-labelledby="qa-audit-log-title">
+              <div class="card-header">
+                <div>
+                  <h2 id="qa-audit-log-title" class="card-title">Queue QA Audits</h2>
+                  <p id="qa-audit-log-subtitle" class="card-subtitle">Comparison of your original action against QA lead adjudication</p>
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Audit ID</th>
+                      <th>Workflow</th>
+                      <th>Your Decision</th>
+                      <th>QA Verdict</th>
+                      <th>Status</th>
+                      <th>Notes &amp; Action</th>
+                    </tr>
+                  </thead>
+                  <tbody id="qa-audit-body"></tbody>
+                </table>
+              </div>
+            </section>
+          </div>
         </section>
       </main>
     </div>
@@ -546,13 +633,36 @@
     <div class="modal-dialog">
       <div class="modal-header">
         <div>
-          <h2 id="upload-modal-title" class="modal-title">Upload Content for Tagging</h2>
-          <p class="modal-subtitle">Import an Excel (.xlsx) or CSV (.csv) export directly into your Content Tagging queue.</p>
+          <h2 id="upload-modal-title" class="modal-title">Upload Queue Data</h2>
+          <p class="modal-subtitle">Import an Excel (.xlsx) or CSV (.csv) export into a specific moderation or tagging queue.</p>
         </div>
         <button id="close-upload-modal-btn" class="modal-close" type="button" aria-label="Close upload dialog">&times;</button>
       </div>
 
       <div class="modal-body">
+        <div class="upload-target-grid">
+          <div class="form-field">
+            <label class="meta-box-label" for="upload-target-workflow">Target Workflow</label>
+            <select id="upload-target-workflow" class="queue-select">
+              <option value="content-tagging">Content Tagging</option>
+              <option value="moderation">Moderation</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label class="meta-box-label" for="upload-target-queue">Target Queue</label>
+            <select id="upload-target-queue" class="queue-select">
+              <option value="auto">Auto-detect from media / column</option>
+              <option value="dynamic-video">Dynamic Video Moderation</option>
+              <option value="dynamic-image">Dynamic Image Moderation</option>
+              <option value="dynamic-text">Dynamic Text Moderation</option>
+              <option value="avatar">Avatar Moderation</option>
+              <option value="nickname">Nickname Moderation</option>
+              <option value="profile">Profile Moderation</option>
+              <option value="game-review">Game Review Moderation</option>
+            </select>
+          </div>
+        </div>
+
         <div id="upload-dropzone" class="upload-dropzone" tabindex="0" role="button" aria-label="Select or drop an Excel or CSV file">
           <input id="dataset-file-input" type="file" accept=".xlsx,.csv" class="sr-only" />
           <div class="dropzone-icon" aria-hidden="true">
@@ -580,7 +690,7 @@
           <div class="import-mode-row">
             <label class="radio-option">
               <input type="radio" name="import-mode" value="replace" checked />
-              <span>Replace current queue</span>
+              <span>Replace target queue items</span>
             </label>
             <label class="radio-option">
               <input type="radio" name="import-mode" value="append" />
@@ -591,13 +701,13 @@
 
         <div class="schema-hint">
           <div class="schema-hint-title">Supported columns</div>
-          <div class="schema-hint-cols mono">id, title, content, media_count, media_url, post_url, tags, content_level, created_by, creator_type, created_time, content_level_auditor, remarks</div>
+          <div class="schema-hint-cols mono">id, title, content, media_count, media_url, post_url, tags, content_level, created_by, creator_type, created_time, content_level_auditor, remarks, queue_type</div>
         </div>
       </div>
 
       <div class="modal-footer">
         <button id="cancel-upload-btn" class="btn btn-secondary" type="button">Cancel</button>
-        <button id="confirm-upload-btn" class="btn btn-primary" type="button" disabled>Import into Tagging Queue</button>
+        <button id="confirm-upload-btn" class="btn btn-primary" type="button" disabled>Import into Queue</button>
       </div>
     </div>
   </div>

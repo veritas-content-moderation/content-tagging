@@ -338,7 +338,35 @@
     'Spam / Unrelated',
   ];
 
-  function normalizeRow(raw, index) {
+  const QUEUE_TYPE_ALIASES = [
+    { id: 'dynamic-video', match: /video|reel|clip|mp4|mov|webm/i },
+    { id: 'dynamic-image', match: /image|photo|pic|webp|jpg|jpeg|png|gif/i },
+    { id: 'dynamic-text', match: /text|post|feed|comment|status/i },
+    { id: 'avatar', match: /avatar|pfp|profile.?pic/i },
+    { id: 'nickname', match: /nickname|nick|username|handle|display.?name/i },
+    { id: 'profile', match: /profile|bio|account/i },
+    { id: 'game-review', match: /game.?review|review|rating/i },
+  ];
+
+  function inferQueueType(rawQueueField, mediaUrls, mediaCount) {
+    const rawQ = String(rawQueueField || '').trim();
+    if (rawQ) {
+      const exact = QUEUE_TYPE_ALIASES.find((q) => q.id === rawQ.toLowerCase());
+      if (exact) return exact.id;
+      const fuzzy = QUEUE_TYPE_ALIASES.find((q) => q.match.test(rawQ));
+      if (fuzzy) return fuzzy.id;
+    }
+
+    if (mediaUrls.some((u) => /\.(mp4|mov|webm|m3u8)(\?|$)/i.test(u))) {
+      return 'dynamic-video';
+    }
+    if (mediaCount > 0 || mediaUrls.length > 0) {
+      return 'dynamic-image';
+    }
+    return 'dynamic-text';
+  }
+
+  function normalizeRow(raw, index, targetQueue = 'auto') {
     const get = (key) => {
       if (raw[key] !== undefined) return raw[key];
       const lower = key.toLowerCase();
@@ -369,6 +397,11 @@
     const auditTime = String(get('content_level_audit_time') || '').trim();
     const remarks = String(get('remarks') || '').trim();
     const configId = String(get('configuration_id') || '').trim();
+    const rawQueue = get('queue_type') || get('queue') || get('moderation_queue') || '';
+    const queueType =
+      targetQueue && targetQueue !== 'auto'
+        ? targetQueue
+        : inferQueueType(rawQueue, mediaUrls, mediaCount);
 
     const suggestedTags = Array.from(
       new Set([
@@ -380,6 +413,7 @@
 
     return {
       id,
+      queueType,
       rawTitle,
       title: buildDisplayTitle(rawTitle, content, id),
       excerpt: content || '(No text content)',
@@ -403,9 +437,10 @@
     };
   }
 
-  async function parseUploadedFile(file) {
+  async function parseUploadedFile(file, options = {}) {
     const name = file.name || 'upload';
     const lower = name.toLowerCase();
+    const targetQueue = options.targetQueue || 'auto';
 
     let parsed;
     if (lower.endsWith('.xlsx')) {
@@ -418,7 +453,7 @@
       throw new Error('Unsupported file format. Please upload an .xlsx or .csv file.');
     }
 
-    const items = parsed.rows.map((row, idx) => normalizeRow(row, idx));
+    const items = parsed.rows.map((row, idx) => normalizeRow(row, idx, targetQueue));
     return {
       fileName: name,
       headers: parsed.headers,
@@ -428,6 +463,7 @@
 
   window.VeritasImporter = {
     parseUploadedFile,
+    inferQueueType,
     toCsv,
   };
 })();
